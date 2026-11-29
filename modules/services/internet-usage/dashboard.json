@@ -12,7 +12,7 @@
     "to": "now"
   },
   "refresh": "1m",
-  "timezone": "browser",
+  "timezone": "America/New_York",
   "description": "House internet usage. Total = the house switch port the ONT plugs into (SNMP). gromit and IoT = counted on gromit (nftables, internet addresses only). Everything else = total minus those: Spectrum Wi-Fi devices, Wallace, other wired. Module: modules/services/internet-usage.",
   "templating": {
     "list": [
@@ -46,16 +46,15 @@
       "id": 1,
       "type": "stat",
       "title": "Today",
-      "description": "Whole house, since midnight. From the ONT port.",
+      "description": "Whole house since midnight Eastern (Grafana rounds now/d in the dashboard timezone, America/New_York, DST included). From the ONT port.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
       },
-      "timeFrom": "now/d",
       "hideTimeOverride": false,
       "gridPos": {
         "h": 5,
-        "w": 12,
+        "w": 8,
         "x": 0,
         "y": 0
       },
@@ -107,23 +106,90 @@
         "graphMode": "none",
         "justifyMode": "center",
         "orientation": "horizontal"
-      }
+      },
+      "timeFrom": "now/d"
     },
     {
       "id": 2,
       "type": "stat",
       "title": "This month",
-      "description": "Whole house, since the 1st. From the ONT port.",
+      "description": "Whole house since the 1st, calendar month in Eastern time (now/M in America/New_York). From the ONT port.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
       },
-      "timeFrom": "now/M",
       "hideTimeOverride": false,
       "gridPos": {
         "h": 5,
-        "w": 12,
-        "x": 12,
+        "w": 8,
+        "x": 8,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "sum(increase(ifHCInOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[$__range]))",
+          "legendFormat": "Download",
+          "range": false,
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "expr": "sum(increase(ifHCOutOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[$__range]))",
+          "legendFormat": "Upload",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decbytes",
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "horizontal"
+      },
+      "timeFrom": "now/M"
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Selected time range",
+      "description": "Whole house over whatever the time picker shows. Exact for any range: pick 'Previous month' for last calendar month, or set any month by hand. This is how to read a past calendar month (Prometheus cannot bucket by calendar month).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "hideTimeOverride": false,
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
         "y": 0
       },
       "targets": [
@@ -622,7 +688,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Daily download by source",
-      "description": "24-hour buckets. Prometheus aligns them to UTC midnight (7 p.m. Eastern in winter), not local midnight.",
+      "description": "One bar per Eastern calendar day, midnight to midnight. Prometheus steps fall on UTC midnight, so each query reads the 24 h window ending 5 h later (offset -5h) = midnight EST. Approximation, labelled: the offset is fixed at UTC-5, so during daylight time (mid-March to early November) days break at 1 a.m. EDT instead of midnight. Each bar's timestamp is 7 p.m. (EST) on the day it covers, and today's bar appears at 7 p.m.; until then see 'Today' above.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -640,7 +706,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"self\",direction=\"rx\"}[1d])) or vector(0))",
+          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"self\",direction=\"rx\"}[1d] offset -5h)) or vector(0))",
           "legendFormat": "gromit",
           "range": true
         },
@@ -650,7 +716,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"iot\",direction=\"rx\"}[1d])) or vector(0))",
+          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"iot\",direction=\"rx\"}[1d] offset -5h)) or vector(0))",
           "legendFormat": "IoT segment",
           "range": true
         },
@@ -660,7 +726,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "clamp_min(sum(increase(ifHCInOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[1d])) - (sum(increase(internet_bytes_total{host=\"gromit\",direction=\"rx\"}[1d])) or vector(0)), 0)",
+          "expr": "clamp_min(sum(increase(ifHCInOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[1d] offset -5h)) - (sum(increase(internet_bytes_total{host=\"gromit\",direction=\"rx\"}[1d] offset -5h)) or vector(0)), 0)",
           "legendFormat": "Everything else",
           "range": true
         }
@@ -777,7 +843,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Daily upload by source",
-      "description": "24-hour buckets, aligned to UTC midnight.",
+      "description": "One bar per Eastern calendar day, midnight to midnight. Prometheus steps fall on UTC midnight, so each query reads the 24 h window ending 5 h later (offset -5h) = midnight EST. Approximation, labelled: the offset is fixed at UTC-5, so during daylight time (mid-March to early November) days break at 1 a.m. EDT instead of midnight. Each bar's timestamp is 7 p.m. (EST) on the day it covers, and today's bar appears at 7 p.m.; until then see 'Today' above.",
       "datasource": {
         "type": "prometheus",
         "uid": "PBFA97CFB590B2093"
@@ -795,7 +861,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"self\",direction=\"tx\"}[1d])) or vector(0))",
+          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"self\",direction=\"tx\"}[1d] offset -5h)) or vector(0))",
           "legendFormat": "gromit",
           "range": true
         },
@@ -805,7 +871,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"iot\",direction=\"tx\"}[1d])) or vector(0))",
+          "expr": "(sum(increase(internet_bytes_total{host=\"gromit\",class=\"iot\",direction=\"tx\"}[1d] offset -5h)) or vector(0))",
           "legendFormat": "IoT segment",
           "range": true
         },
@@ -815,7 +881,7 @@
             "type": "prometheus",
             "uid": "PBFA97CFB590B2093"
           },
-          "expr": "clamp_min(sum(increase(ifHCOutOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[1d])) - (sum(increase(internet_bytes_total{host=\"gromit\",direction=\"tx\"}[1d])) or vector(0)), 0)",
+          "expr": "clamp_min(sum(increase(ifHCOutOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[1d] offset -5h)) - (sum(increase(internet_bytes_total{host=\"gromit\",direction=\"tx\"}[1d] offset -5h)) or vector(0)), 0)",
           "legendFormat": "Everything else",
           "range": true
         }
@@ -927,148 +993,6 @@
         }
       },
       "interval": "1d"
-    },
-    {
-      "id": 8,
-      "type": "timeseries",
-      "title": "Totals per 30 days, whole house",
-      "description": "30-day buckets: Prometheus has no calendar month. For the exact calendar month so far, see 'This month' above.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PBFA97CFB590B2093"
-      },
-      "gridPos": {
-        "h": 9,
-        "w": 24,
-        "x": 0,
-        "y": 30
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
-          },
-          "expr": "sum(increase(ifHCInOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[30d]))",
-          "legendFormat": "Download",
-          "range": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PBFA97CFB590B2093"
-          },
-          "expr": "sum(increase(ifHCOutOctets{job=\"snmp-house-switch\",ifName=\"$port\"}[30d]))",
-          "legendFormat": "Upload",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "decbytes",
-          "min": 0,
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 85,
-            "showPoints": "never",
-            "spanNulls": false,
-            "drawStyle": "bars",
-            "barAlignment": -1
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Download"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#3987e5"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Upload"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#d95926"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "gromit"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#3987e5"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "IoT segment"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#d95926"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Everything else"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#199e70"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "none"
-        }
-      },
-      "interval": "30d",
-      "timeFrom": "1y"
     }
   ]
 }
