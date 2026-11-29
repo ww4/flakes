@@ -119,6 +119,8 @@ let hm = homelab-modules.nixosModules; in
     hm.qbit-vpn-watchdog                    # self-heal the gluetun-IP-change qBit netns wedge (no more manual restarts)
     ./modules/services/qbit-seed-guard.nix  # recover missingFiles torrents after a pool outage + watch tracker H&R rules
     ./modules/services/user-unit-metrics.nix  # herdr CPU/mem into the textfile collector — see its header
+    ./modules/services/internet-usage         # internet-only byte counters (nftables): gromit's and the IoT segment's share
+    ./modules/services/internet-usage/snmp.nix  # house total from the switch's ONT port (SNMP) + the "Internet usage" dashboard
     ./modules/services/mam-seedbox.nix      # INERT (enable=false): registers the AirVPN exit IP with MAM's dynamic-seedbox API on change
     hm.recyclarr
     ./modules/services/arr-settings.nix     # declarative Sonarr/Radarr/Prowlarr app settings (recyclarr owns profiles/CFs)
@@ -188,6 +190,14 @@ let hm = homelab-modules.nixosModules; in
   # dashboard up BEFORE the multi-day project rather than spend the week unable
   # to say how far along it was. Defaults are the whole configuration.
   services.projectBoard.enable = true;
+
+  # Internet usage (2026-11-29): enp3s0 is the house LAN uplink to the Spectrum
+  # router; enp6s0u1 is the IoT segment gromit routes (kindle-segment.nix).
+  services.internetUsage = {
+    enable = true;
+    uplink = "enp3s0";
+    iotIface = "enp6s0u1";
+  };
 
   # Weekly refresh of the podcast transcript corpora. Only LIVE shows: ww4/
   # sh-archive is absent on purpose — Self-Hosted ended at "150: The Last One",
