@@ -30,14 +30,14 @@
         },
         "definition": "label_values(ifHCInOctets{job=\"snmp-house-switch\"}, ifName)",
         "current": {
-          "text": "Port 15",
-          "value": "Port 15"
+          "text": "Port 11",
+          "value": "Port 11"
         },
         "refresh": 2,
         "includeAll": false,
         "multi": false,
         "sort": 3,
-        "description": "The switch port cabled to the Spectrum ONT. Planned: port 15."
+        "description": "The switch port cabled to the Spectrum ONT. Planned: port 11 (port 12 goes to the Spectrum router WAN)."
       }
     ]
   },

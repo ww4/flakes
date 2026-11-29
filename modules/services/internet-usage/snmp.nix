@@ -3,16 +3,19 @@
 # The house USW-Lite-16-PoE (LLDP from gromit 2026-11-29: SysName
 # USW-Lite-16-PoE, MgmtIP 192.168.1.182, gromit on Port 13) is managed by the
 # BROADLINC UniFi controller. Chris's part, by hand in that controller:
-#   1. a VLAN-only ("Third-party Gateway") network on two ports (15 and 16
-#      planned), Native VLAN = that network, Tagged = Block All;
-#   2. recable ONT -> port 15, port 16 -> Spectrum router WAN;
+#   1. a VLAN-only ("Third-party Gateway") network on ports 11 and 12,
+#      Native VLAN = that network, Tagged = Block All;
+#   2. recable ONT -> port 11, port 12 -> Spectrum router WAN.
+#      (Port 15 is Wallace; port 16 is the switch's uplink to the Spectrum
+#      router's LAN side; gromit's IoT NIC enp6s0u1 is port 4, native VLAN 3,
+#      with the IoT AP on port 3.)
 #   3. Settings -> System -> Advanced -> SNMP: enable v1/v2c with a community.
 # Until step 3, NOTHING ANSWERS and this job's `up` is 0. That is expected. No
 # alert keys on `up` here (Grafana alerting watches unit failures and textfile
 # staleness), and snmp_exporter itself stays running whether or not the switch
 # answers, so this cannot fail-loop or page anyone.
 #
-# Port 15's ifHCInOctets = bytes INTO the switch FROM the ONT = DOWNLOAD;
+# Port 11's ifHCInOctets = bytes INTO the switch FROM the ONT = DOWNLOAD;
 # ifHCOutOctets = UPLOAD. 64-bit HC counters, because a gigabit link wraps the
 # 32-bit ifInOctets in about 34 s.
 #
