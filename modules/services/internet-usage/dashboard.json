@@ -30,8 +30,8 @@
         },
         "definition": "label_values(ifHCInOctets{job=\"snmp-house-switch\"}, ifName)",
         "current": {
-          "text": "Port 11",
-          "value": "Port 11"
+          "text": "0/11",
+          "value": "0/11"
         },
         "refresh": 2,
         "includeAll": false,
