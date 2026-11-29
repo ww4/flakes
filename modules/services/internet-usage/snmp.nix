@@ -109,6 +109,13 @@ in
     # DynamicUser and only sees its private copy.
     owner = "root";
     mode = "0400";
+    # The community is rendered into the exporter's config at start
+    # (ExecStartPre), so a changed secret only takes effect after a restart.
+    # sops-nix restarts it on later value changes; the restartTriggers entry
+    # below also restarts it whenever the encrypted file changes in a deploy.
+    # (2026-11-29: the first real value deployed but the exporter kept the
+    # placeholder until restarted.)
+    restartUnits = [ "prometheus-snmp-exporter.service" ];
   };
 
   services.prometheus.exporters.snmp = {
@@ -121,7 +128,7 @@ in
   };
 
   systemd.services.prometheus-snmp-exporter = {
-    restartTriggers = [ template ];
+    restartTriggers = [ template ../../../secrets/snmp-house-switch.yaml ];
     serviceConfig = {
       LoadCredential = [ "community:${config.sops.secrets."snmp-house-switch".path}" ];
       RuntimeDirectory = "prometheus-snmp-exporter";
