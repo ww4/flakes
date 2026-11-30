@@ -14,6 +14,7 @@ session menu (bottom-left) and pick **Hyprland** or **Plasma** anytime.
 |------|--------|
 | `Super` + `/` | **Show all keybinds** (searchable overlay) |
 | `Super` + `Return` | Open terminal (kitty) |
+| `Ctrl` + `Alt` + `T` | Terminal (Ubuntu-style; same as Super+Return) |
 | `Super` + `D` (or `Space`) | App launcher (wofi) |
 | `Super` + `E` | File manager (Dolphin) |
 | `Super` + `B` | Browser (Chrome) |
@@ -30,6 +31,7 @@ session menu (bottom-left) and pick **Hyprland** or **Plasma** anytime.
 | `Super` + `Shift` + `1`–`0` | Move window to workspace |
 | `Super` + scroll | Cycle workspaces |
 | `Super` + `F` | Fullscreen |
+| `Super` + `Shift` + `F` | Toggle maximize. If new windows stack on top of each other instead of tiling, a window is maximized; press this on it |
 | `Super` + `V` | Toggle floating |
 | `Super` + `J` | Toggle split direction |
 | `Super` + drag (LMB/RMB) | Move / resize window |

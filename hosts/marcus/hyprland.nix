@@ -292,7 +292,6 @@ in
         # can be seen and no keybind can be found. Self-heals only that state —
         # a session with a working display is left untouched. See the script.
         "${hyprDisplayGuard}/bin/hypr-display-guard --daemon"
-        "waybar"
         "mako"
         "swaybg -m fill -i ${wallpaper}"
         "wl-paste --watch cliphist store"
@@ -374,14 +373,23 @@ in
       gesture = [ "3, horizontal, workspace" ];
 
       # --- Keybindings (Super-based, discoverable) ---
+      # Ignore app maximize requests (Chrome's title-bar maximize button). Hyprland
+      # honours the request but Chrome's restore button never un-maximizes, and a
+      # maximized window makes every new window on the workspace stack over it
+      # instead of tiling (2026-11-30). Super+Shift+F still maximizes on purpose.
+      # 0.53+ syntax; windowrulev2 is a config error on 0.55.
+      windowrule = [ "suppress_event maximize, match:class .*" ];
+
       bind = [
         "$mod, Return, exec, $terminal"
+        "CTRL ALT, T, exec, $terminal"   # Ubuntu-style terminal shortcut (Super+Return still works)
         "$mod, Q, killactive"
         "$mod, E, exec, $fileManager"
         "$mod, D, exec, $menu"
         "$mod, Space, exec, $menu"
         "$mod, V, togglefloating"
         "$mod, F, fullscreen"
+        "$mod SHIFT, F, fullscreen, 1"   # toggle MAXIMIZE (mode 1): a maximized window makes every new window on the workspace stack over it
         "$mod, P, pseudo"
         "$mod, J, layoutmsg, togglesplit"   # togglesplit became a layoutmsg in Hyprland 0.54
         "$mod SHIFT, Q, exit"            # log out of Hyprland (back to SDDM)
@@ -512,6 +520,14 @@ in
   # --- Waybar top bar ---
   programs.waybar = {
     enable = true;
+    # Run as a systemd user service (Restart=on-failure) instead of exec-once,
+    # so a Waybar crash restarts itself rather than leaving the session barless
+    # (2026-11-30). Bound to hyprland-session.target, not graphical-session.target,
+    # so it never starts inside the Plasma fallback session.
+    systemd = {
+      enable = true;
+      targets = [ "hyprland-session.target" ];
+    };
     settings.mainBar = {
       layer = "top";
       position = "top";
