@@ -144,7 +144,7 @@ window.RadioShared = {
     },
     hearted() { const t = this.playingTrack; return !!t && !!this.hearts[t.path]; },
     nowKind() {
-      if (this.target === "local") return !this.speaker.mount ? "" : this.isFixed(this.speaker.mount) ? "ambient" : "library";
+      if (this.onDev) return !this.speaker.mount ? "" : this.isFixed(this.speaker.mount) ? "ambient" : "library";
       if (this.target === "here") return !this.current ? "" : this.isFixed(this.current) ? "ambient" : "library";
       if (!this.receiver.on) return "";
       if (this.receiver.input === "TUNER") return "tuner";
@@ -187,7 +187,7 @@ window.RadioShared = {
     // what kept ten otherwise-identical members apart (2026-09-29).
     playingMount() {
       return this.target === "room" ? this.roomMount
-           : this.target === "local" ? (this.speaker.mount || null)
+           : this.onDev ? (this.speaker.mount || null)
            : this.current;
     },
     playingTrack() {
@@ -210,6 +210,21 @@ window.RadioShared = {
     feedbackHistory() { return this.histories[this.feedbackMount] || []; },
     feedbackStation() { return this.stations.find(s => s.mount === this.feedbackMount) || { name: "" }; },
     isFixed() { return (m) => (this.stations.find(s => s.mount === m) || {}).kind === "fixed"; },
+    // ---- the devices that speak the plain contract -----------------------
+    // play / stop / volume / mute / state, and nothing else: this box's own
+    // speakers ("local", at its legacy speaker/ path) and every other device
+    // site.json lists apart from the receiver, which has a whole remote of its
+    // own. A Cast speaker is one of these — config, not a branch in the page
+    // (2026-11-30). `this.speaker` holds the state of whichever of them is the
+    // target.
+    contractDevices() {
+      const out = [];
+      if (this.site.hasLocal) out.push({ id: "local", name: this.site.localName, path: "speaker" });
+      for (const d of (this.site.devices || []))
+        if (d.id !== "local" && d.id !== "room") out.push({ id: d.id, name: d.name, path: d.base });
+      return out;
+    },
+    onDev() { return this.contractDevices.some(d => d.id === this.target); },
   },
 
   methods: {
@@ -392,7 +407,7 @@ window.RadioShared = {
         if (s.kind === "pandora") return this.receiver.input === "Pandora" && !!np && np.station === s.name;
         return this.receiver.on && !!np && np.station === s.name;
       }
-      if (this.target === "local") return !!s.mount && this.speaker.mount === s.mount;
+      if (this.onDev) return !!s.mount && this.speaker.mount === s.mount;
       return !!s.mount && this.current === s.mount;
     },
     // ---- the OS's own media controls -------------------------------------
@@ -451,8 +466,14 @@ window.RadioShared = {
         return null;
       });
     },
+    devPath(t) { const d = this.contractDevices.find(d => d.id === (t || this.target)); return d ? d.path : "speaker"; },
+    devName(t) { const d = this.contractDevices.find(d => d.id === (t || this.target)); return d ? d.name : ""; },
+    // A target remembered in this browser that this install no longer has (a
+    // Cast speaker taken out of the config) falls back to here — once site.json
+    // has said what exists, not before.
+    targetExists(t) { return t === "here" || (t === "room" && this.site.hasRoom !== false) || this.contractDevices.some(d => d.id === t); },
     say(msg) { this.toast = msg; clearTimeout(this._toastT); this._toastT = setTimeout(() => { this.toast = ""; }, 4000); },
-    shownVolume() { return this.target === "local" ? (this.speaker.volume ?? 0) : Math.round(this.receiver.volume || 0); },
+    shownVolume() { return this.onDev ? (this.speaker.volume ?? 0) : Math.round(this.receiver.volume || 0); },
     // ---- feedback --------------------------------------------------------
     // Skip and "less of this" are ONE press: the station moves on and the track
     // loses ground. Four skips and it stops coming back, without anything
@@ -479,7 +500,7 @@ window.RadioShared = {
     },
     stopTarget() {
       if (this.target === "room") return this.receiverAction("stopping…", () => call("POST", "receiver/playback", { action: "Stop" }));
-      if (this.target === "local") return this.speakerAction("stopping…", () => call("POST", "speaker/stop", {}));
+      if (this.onDev) return this.speakerAction("stopping…", () => call("POST", `${this.devPath()}/stop`, {}));
       return this.stop();
     },
     stopViz() { cancelAnimationFrame(this.raf); },
@@ -698,8 +719,8 @@ window.RadioShared = {
       set("previoustrack", null);
     },
     setVolume(level) { return this.receiverAction("", () => call("POST", "receiver/volume", { level })); },
-    speakerMute(on) { return this.speakerAction("", () => call("POST", "speaker/mute", { on })); },
-    speakerPlay(mount) { return this.speakerAction("starting…", () => call("POST", "speaker/play", { mount })); },
+    speakerMute(on) { return this.speakerAction("", () => call("POST", `${this.devPath()}/mute`, { on })); },
+    speakerPlay(mount) { return this.speakerAction("starting…", () => call("POST", `${this.devPath()}/play`, { mount })); },
     // ---- the spectrum in the bar (this browser only) ---------------------
     startViz() {
       const audio = this.$refs.audio, canvas = this.$refs.viz;

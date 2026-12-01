@@ -98,6 +98,7 @@ createApp({
       // was playing read "stopped" until you clicked it. A status nobody
       // asked for is a guess, and it should not look like a fact.
       speakerSeen: false, receiverSeen: false,
+      devStates: {},           // the contract devices nobody has selected, by id
       // covers that 404'd, by path. Plenty of tracks have no embedded picture
       // and no folder cover, and an <img> that fails renders the browser's
       // broken-image glyph — worse than the coloured monogram it should fall
@@ -134,11 +135,18 @@ createApp({
            : this.receiver.error ? this.receiver.error
            : this.where(this.receiver.on ? this.receiver.input : "standby"),
         dead: this.receiver.error === "unreachable" });
-      if (this.site.hasLocal) z.push({
-        id: "local", name: this.site.localName, live: this.speakerSeen && !!this.speaker.playing,
-        sub: !this.speakerSeen ? "checking…"
-           : this.speaker.error || (this.speaker.playing ? "playing" : "stopped"),
-        dead: this.speaker.error === "unreachable" });
+      // This box's speakers and any Cast speakers: the selected one reads the
+      // live `speaker` state, the rest what the ten-second tick last saw.
+      for (const d of this.contractDevices) {
+        const st = d.id === this.target && this.speakerSeen ? this.speaker : this.devStates[d.id];
+        z.push({
+          id: d.id, name: d.name, live: !!st && !!st.playing,
+          sub: !st ? "checking…"
+             : st.error || (st.playing ? "playing" : st.app ? `${st.app} is casting` : "stopped"),
+          // Not disabled when unreachable: a Chromecast asleep or unplugged
+          // is the thing you would select to find out why.
+          dead: false });
+      }
       return z;
     },
     targetName() { return (this.zones.find(z => z.id === this.target) || {}).name || ""; },
@@ -151,7 +159,7 @@ createApp({
     canActHere() { return this.canDJ && this.openMount === this.feedbackMount; },
     anythingPlaying() {
       return this.target === "room" ? (this.receiver.on && this.playbackState === "Play")
-           : this.target === "local" ? !!this.speaker.playing
+           : this.onDev ? !!this.speaker.playing
            : (!!this.current && !this.paused);
     },
     barSub() {
@@ -225,19 +233,29 @@ createApp({
     volumeMax() { return this.target === "room" ? (this.receiver.volume_max || 100) : 100; },
     isMuted() {
       return this.target === "room" ? !!this.receiver.mute
-           : this.target === "local" ? !!this.speaker.muted
+           : this.onDev ? !!this.speaker.muted
            : this.hereMuted;
     },
   },
 
   watch: {
-    target(t) {
+    target(t, was) {
       try { localStorage.setItem("radio.target", t); } catch (e) {}
       clearInterval(this.roomPoll); clearInterval(this.speakerPoll);
+      // The device being left keeps the last thing it said — a station just
+      // started there must not read "stopped" in the rail until the next tick.
+      if (this.speakerSeen && this.contractDevices.some(d => d.id === was))
+        this.devStates = { ...this.devStates, [was]: this.speaker };
       if (t !== "room" && this.view === "sources") this.view = "wall";
       if (t === "room") this.pollReceiver();
-      if (t === "local") this.pollSpeaker();
+      if (this.onDev) { this.speaker = this.devStates[t] || { playing: false, mount: "", volume: null, muted: false, error: "" }; this.speakerSeen = !!this.devStates[t]; this.pollSpeaker(); }
       this.syncVolume();
+    },
+    // site.json lands after the first paint, and only then is it known whether
+    // a remembered target is a device this install has.
+    "site.devices"() {
+      if (!this.targetExists(this.target)) { this.target = "here"; return; }
+      if (this.onDev) this.pollSpeaker();
     },
     view(v) { try { localStorage.setItem("radio.desktopView", v); } catch (e) {} },
     noticeKey(now) { if (now) this.showTrackNotice(); },
@@ -339,7 +357,7 @@ createApp({
 
     playTarget(s) {
       if (this.target === "room") return this.playOnReceiver(s);
-      if (this.target === "local") return s.mount ? this.speakerPlay(s.mount) : undefined;
+      if (this.onDev) return s.mount ? this.speakerPlay(s.mount) : undefined;
       return s.mount ? this.play(s.mount) : undefined;
     },
     // the bar's play button with nothing playing: start the station being
@@ -371,17 +389,17 @@ createApp({
     syncVolume() {
       if (this.volDragging) return;          // never drag the slider out from under a finger
       this.volDraft = this.target === "room" ? Math.round(this.receiver.volume || 0)
-                    : this.target === "local" ? (this.speaker.volume ?? 0)
+                    : this.onDev ? (this.speaker.volume ?? 0)
                     : this.hereVol;
     },
     setLevel(level) {
       if (this.target === "room") return this.setVolume(level);
-      if (this.target === "local") return this.speakerSet(level);
+      if (this.onDev) return this.speakerSet(level);
       return this.hereSet(level);
     },
     toggleMute() {
       if (this.target === "room") return this.mute(!this.receiver.mute);
-      if (this.target === "local") return this.speakerMute(!this.speaker.muted);
+      if (this.onDev) return this.speakerMute(!this.speaker.muted);
       this.hereMuted = !this.hereMuted;
       this.applyHereVolume();
     },
@@ -405,20 +423,23 @@ createApp({
 
     // ---- this box's own sound card ---------------------------------------
     async pollSpeaker() {
-      const st = await getJSON("speaker/state");
+      const t = this.target;
+      const st = await getJSON(`${this.devPath(t)}/state`);
+      if (t !== this.target) return;      // switched while it was in flight
       this.speaker = st ? { ...st, error: st.error || "" } : { ...this.speaker, error: "unreachable" };
+      this.devStates = { ...this.devStates, [t]: this.speaker };
       this.speakerSeen = true;
       this.syncVolume();
       clearInterval(this.speakerPoll);
       this.speakerPoll = setInterval(async () => {
-        if (this.target !== "local" || this.busy) return;
-        const s2 = await getJSON("speaker/state");
-        if (s2) { this.speaker = { ...s2, error: s2.error || "" }; this.syncVolume(); }
+        if (!this.onDev || this.busy || t !== this.target) return;
+        const s2 = await getJSON(`${this.devPath(t)}/state`);
+        if (s2 && t === this.target) { this.speaker = { ...s2, error: s2.error || "" }; this.syncVolume(); }
       }, 5000);
     },
     speakerSet(level) {
       this.volDraft = Math.max(0, Math.min(100, Math.round(level)));
-      return this.speakerAction("", () => call("POST", "speaker/volume", { level: this.volDraft }));
+      return this.speakerAction("", () => call("POST", `${this.devPath()}/volume`, { level: this.volDraft }));
     },
     speakerVolume(step) { return this.speakerSet((this.speaker.volume ?? this.volDraft) + step); },
 
@@ -431,10 +452,9 @@ createApp({
     async refreshZones() {
       if (this.busy) return;
       const jobs = [];
-      if (this.site.hasLocal && this.target !== "local") jobs.push((async () => {
-        const st = await getJSON("speaker/state");
-        this.speaker = st ? { ...st, error: st.error || "" } : { ...this.speaker, error: "unreachable" };
-        this.speakerSeen = true;
+      for (const d of this.contractDevices) if (d.id !== this.target) jobs.push((async () => {
+        const st = await getJSON(`${d.path}/state`);
+        this.devStates = { ...this.devStates, [d.id]: st ? { ...st, error: st.error || "" } : { error: "unreachable" } };
       })());
       if (this.site.hasRoom && this.target !== "room") jobs.push((async () => {
         const st = await getJSON("receiver/status");
@@ -478,7 +498,7 @@ createApp({
       this.roomPoll = setInterval(() => { if (this.target === "room" && !this.busy) this.pollReceiver(); }, 5000);
     },
     volumeStep(step) {
-      if (this.target === "local") return this.speakerVolume(step);
+      if (this.onDev) return this.speakerVolume(step);
       this.volDraft = Math.max(0, Math.min(this.volumeMax, this.volDraft + step));
       return this.setVolume(this.volDraft);
     },
@@ -634,7 +654,7 @@ createApp({
     this.pollWatching();
     setInterval(() => { this.tick = Date.now(); this.pollWatching(); this.refreshZones(); this.refresh().then(() => { this.refreshHeart(); this.mediaSession(); }); }, 10000);
     if (this.target === "room") this.pollReceiver();
-    if (this.target === "local") this.pollSpeaker();
+    if (this.onDev) this.pollSpeaker();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   },
 }).mount("#app");

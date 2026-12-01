@@ -96,6 +96,7 @@ let
   wakePort = cfg.ports.wake;
   adminPort = cfg.ports.admin;
   speakerPort = cfg.ports.speaker;
+  castPort = cfg.ports.cast;
   speakerCard = cfg.speaker.card;
   speakerDefaultMount = cfg.speaker.defaultMount;
   speakerStartVolume = cfg.speaker.startVolume;
@@ -612,6 +613,7 @@ in
       wake = lib.mkOption { type = lib.types.port; default = 8011; description = "The on-demand encoder waker (loopback)."; };
       admin = lib.mkOption { type = lib.types.port; default = 8012; description = "The admin API (loopback)."; };
       speaker = lib.mkOption { type = lib.types.port; default = 8013; description = "The local-speaker API (loopback)."; };
+      cast = lib.mkOption { type = lib.types.port; default = 8016; description = "The Cast-speaker bridge (loopback)."; };
       icecast = lib.mkOption {
         type = lib.types.port;
         default = 8020;
@@ -722,6 +724,48 @@ in
           since the player reconnects before the level comes up. Set this to
           true if the remaining delay matters more than the core.
         '';
+      };
+    };
+
+    # Google Cast speakers (a Chromecast Audio). netradio is the SENDER: it
+    # hands the device a stream URL and the device fetches it, so the URL has
+    # to be one the device can reach on its own — plain HTTP at this box's LAN
+    # address, no login (a speaker cannot sign in), and no name only Blocky
+    # knows (Chromecasts ask Google's resolvers). `lanStreams` serves exactly
+    # /radio/ that way; everything else stays behind the page's gate.
+    cast = {
+      enable = lib.mkEnableOption "Google Cast speakers as playback targets (netradio-cast)";
+      streamHost = lib.mkOption {
+        type = lib.types.str;
+        default = cfg.vtuner.address;
+        defaultText = lib.literalExpression "config.services.netradio.vtuner.address";
+        example = "192.168.1.10";
+        description = ''
+          The address the Cast device fetches streams from. nginx answers
+          /radio/ (and nothing else) on plain HTTP under this name.
+        '';
+      };
+      maxVolume = lib.mkOption {
+        type = lib.types.ints.between 0 100;
+        default = 100;
+        description = "A ceiling no request from the page can exceed, in percent of the device's own volume.";
+      };
+      devices = lib.mkOption {
+        default = { };
+        description = ''
+          Cast devices by id. Addressed by IP rather than discovered (mDNS
+          needs multicast through the firewall, and finds a device by a name
+          anybody can change in the Google Home app) — reserve the address in
+          the router.
+        '';
+        type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
+          options = {
+            name = lib.mkOption { type = lib.types.str; default = name; description = "What the page calls it."; };
+            host = lib.mkOption { type = lib.types.str; example = "192.168.1.70"; description = "The device's (reserved) IP address."; };
+            port = lib.mkOption { type = lib.types.port; default = 8009; description = "The Cast control port; 8009 on every Chromecast."; };
+            order = lib.mkOption { type = lib.types.int; default = 30; description = "Sort order in the page's target picker."; };
+          };
+        }));
       };
     };
 
@@ -1114,6 +1158,14 @@ in
       message = "services.netradio.devices.${id}: capabilities must include play, stop, volume and mute — "
                 + "those four are the contract. Got: ${lib.concatStringsSep ", " d.capabilities}.";
     }) cfg.devices)
+    ++ [{
+      assertion = !cfg.cast.enable || cfg.cast.streamHost != "";
+      message = "services.netradio.cast.streamHost: set it (or vtuner.address) to this box's LAN address — the Cast device fetches streams from it.";
+    }]
+    ++ (lib.mapAttrsToList (id: _: {
+      assertion = !(lib.elem id [ "here" "local" "room" ]);
+      message = "services.netradio.cast.devices.${id}: `here`, `local` and `room` are taken by the page's built-in targets.";
+    }) cfg.cast.devices)
     ++ (lib.mapAttrsToList (id: d: {
       assertion = d.endpoint != "" && lib.hasPrefix "http" d.endpoint;
       message = "services.netradio.devices.${id}.endpoint must be an http(s) base URL, e.g. http://127.0.0.1:8014.";
@@ -1126,6 +1178,15 @@ in
   ) cfg.devices);
 
   services.netradio.devices = lib.mkMerge [
+    # Cast speakers. A Chromecast Audio decodes MP3, AAC (LC and HE),
+    # FLAC, Vorbis and Opus, so outside stations need no relay for it.
+    (lib.mkIf cfg.cast.enable (lib.mapAttrs (id: d: {
+      inherit (d) name order;
+      endpoint = "http://127.0.0.1:${toString castPort}/${id}";
+      capabilities = [ "play" "stop" "volume" "mute" "stations" ];
+      codecs = [ "mp3" "aac-lc" "he-aac" "flac" "ogg" "opus" ];
+      afterUnits = [ "netradio-cast.service" ];
+    }) cfg.cast.devices))
     (lib.mkIf cfg.speaker.enable {
       local = {
         name = cfg.speaker.label;
@@ -1172,7 +1233,21 @@ in
 
   # --- nginx: the ONE thing the receiver talks to ---------------------------
   # Plain HTTP on 80, deliberately no forceSSL: the receiver has no TLS.
-  services.nginx.virtualHosts = lib.optionalAttrs cfg.vtuner.enable { ${vtunerHost} = {
+  # --- the streams, for Cast speakers ----------------------------------------
+  # /radio/ only, plain HTTP, at the LAN address. The device fetches the URL
+  # itself, can neither sign in nor resolve a Blocky-only name, and asking by
+  # address otherwise lands on the first :80 server — an https redirect. The
+  # streams are what any LAN client could already fetch via the vTuner name;
+  # nothing else (the page, the admin API, the device controls) is reachable
+  # here.
+  services.nginx.virtualHosts = lib.optionalAttrs (cfg.cast.enable && cfg.cast.devices != { }) {
+    "netradio-cast-streams" = {
+      serverName = cfg.cast.streamHost;
+      locations = {
+        "/".return = "404";
+      } // streamLocations;
+    };
+  } // lib.optionalAttrs cfg.vtuner.enable { ${vtunerHost} = {
     serverAliases = [ vtunerBackup ];
     extraConfig = ''
       # A 2014 receiver's HTTP parser: no compressed bodies, no chunking.
@@ -1563,6 +1638,27 @@ in
         ++ [ "--ffmpeg ${pkgs.ffmpeg}/bin/ffmpeg" ]);
       Environment = [ "PATH=${lib.makeBinPath [ pkgs.alsa-utils pkgs.ffmpeg ]}" ];
       PrivateDevices = false;         # it needs /dev/snd
+      Restart = "always";
+      RestartSec = 5;
+    };
+  };
+
+  # --- Cast speakers -----------------------------------------------------------
+  systemd.services.netradio-cast = lib.mkIf (cfg.cast.enable && cfg.cast.devices != { }) {
+    description = "Play library stations on Google Cast speakers";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network-online.target" "netradio-wake.service" ];
+    wants = [ "network-online.target" "netradio-wake.service" ];
+    serviceConfig = hardening // {
+      User = user;
+      Group = user;
+      ExecStart = lib.concatStringsSep " " ([
+        "${netradio}/bin/netradio cast"
+        "--listen 127.0.0.1 --port ${toString castPort}"
+        "--stream-base http://${cfg.cast.streamHost}/radio"
+        "--wake http://127.0.0.1:${toString wakePort}"
+        "--max-volume ${toString cfg.cast.maxVolume}"
+      ] ++ lib.mapAttrsToList (id: d: "--device ${id}=${d.host}:${toString d.port}") cfg.cast.devices);
       Restart = "always";
       RestartSec = 5;
     };

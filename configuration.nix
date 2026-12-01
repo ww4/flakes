@@ -425,6 +425,16 @@ let hm = homelab-modules.nixosModules; in
     # it back from services.blocky.settings while adding to it is an infinite
     # recursion, so keep the two together).
     vtuner = { enable = true; address = "192.168.1.65"; };
+    # The old Chromecast Audio, as a target in the page's "Play on" list
+    # (2026-11-30). netradio sends it a station URL and it fetches
+    # http://192.168.1.65/radio/<mount>.mp3 itself — the streams only, on
+    # plain HTTP at this address, because a Chromecast asks Google's DNS (so
+    # the vTuner names mean nothing to it) and cannot log in to the page.
+    # Its address must be RESERVED in the Spectrum app: it is how it is found.
+    cast = {
+      enable = true;
+      devices = { };   # filled in once the device is on the LAN and its address is reserved
+    };
 
     # Audio analysis offloaded to wallace when it is up (the 5900X is 4-5x
     # faster); eight local workers keep twelve server processes fed over the

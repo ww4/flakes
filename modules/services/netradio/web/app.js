@@ -43,7 +43,8 @@ createApp({
   computed: {
     nowTitle() { const m = this.current; return (this.up[m + this.quality] || this.up[m] || {}).title || ""; },
     nowLine2() {
-      if (this.target === "local") return this.speaker.error || (this.speaker.playing ? `on ${this.site.localName}` : "stopped");
+      if (this.onDev) return this.speaker.error || (this.speaker.playing ? `on ${this.devName()}`
+                           : this.speaker.app ? `${this.speaker.app} is casting to it` : "stopped");
       if (this.nowKind === "ambient") return "on a loop";
       if (this.target === "here") { const n = this.listenersOf(this.current); return n ? `${n} listening` : ""; }
       if (this.nowKind === "tuner") return this.receiver.tuner.tuned ? (this.receiver.tuner.stereo ? "stereo" : "mono") : "no signal";
@@ -53,7 +54,7 @@ createApp({
     // The station being heard, ambient beds included — `feedbackMount` excludes
     // them, because they have no DJ to talk to.
     heroMount() {
-      return this.target === "local" ? (this.speaker.mount || "")
+      return this.onDev ? (this.speaker.mount || "")
            : this.target === "here" ? (this.current || "")
            : (this.roomMount || "");
     },
@@ -75,13 +76,13 @@ createApp({
     heroStyle() { const h = hue(this.nowStation || "radio"); return { background: `linear-gradient(160deg, hsl(${h} 45% 34%), hsl(${(h + 40) % 360} 55% 18%))` }; },
     // --- nothing chosen yet: the play button starts what played last on this target
     idle() {
-      if (this.target === "local") return !this.speaker.mount;
+      if (this.onDev) return !this.speaker.mount;
       if (this.target === "here") return !this.current;
       const np = this.np;
       return this.receiver.on && this.receiver.input === "NET RADIO" && !!np && np.playback === "Stop" && !np.station;
     },
     lastStation() {
-      if (this.target === "local") return this.stations.find(s => s.mount === (this.last.local || this.site.localMount)) || null;
+      if (this.onDev) return this.stations.find(s => s.mount === (this.last[this.target] || (this.target === "local" ? this.site.localMount : ""))) || null;
       if (this.target === "here") return this.stations.find(s => s.mount === this.last.here) || null;
       const l = this.last.room; if (!l) return null;
       for (const g of this.groups) { const s = g.stations.find(s => s.kind === l.kind && s.name === l.name); if (s) return s; }
@@ -94,7 +95,13 @@ createApp({
       clearInterval(this.roomPoll); clearInterval(this.speakerPoll);
       if (t !== "room" && this.tab === "sources") this.tab = "now";
       if (t === "room") this.pollReceiver();
-      if (t === "local") this.pollSpeaker();
+      if (this.onDev) { this.speaker = { playing: false, mount: "", volume: null, muted: false, error: "" }; this.pollSpeaker(); }
+    },
+    // site.json lands after the first paint, and only then is it known whether
+    // a remembered target is a device this install has.
+    "site.devices"() {
+      if (!this.targetExists(this.target)) { this.target = "here"; return; }
+      if (this.onDev) this.pollSpeaker();
     },
     tab(t) { try { localStorage.setItem("radio.tab", t); } catch (e) {} if (t === "sources") this.loadMenu(); },
     "receiver.volume"(v) { this.volumeDraft = v; },
@@ -104,19 +111,27 @@ createApp({
     tileIcon(s) { return s.mount && this.tiles[s.mount] ? (this.tiles[s.mount].icon || "") : ""; },
     tileStyle(s) { const h = hue(s.name); return { background: `linear-gradient(160deg, hsl(${h} 40% 30%), hsl(${(h + 40) % 360} 50% 17%))` }; },
     label(it) { return it.kind === "break" ? "station break" : (it.artist ? `${it.artist} — ${it.title}` : it.title); },
-    // here → the living room → this box's own speakers → back, skipping the
-    // ones this install does not have (site.json says which exist)
+    // here → the living room → this box's own speakers → any Cast speakers →
+    // back, skipping the ones this install does not have (site.json says which
+    // exist)
     pickTarget() {
-      const order = ["here"].concat(this.site.hasRoom ? ["room"] : [], this.site.hasLocal ? ["local"] : []);
+      const order = ["here"].concat(this.site.hasRoom ? ["room"] : [], this.contractDevices.map(d => d.id));
       this.target = order[(order.indexOf(this.target) + 1) % order.length];
-      this.say({ here: "playing on this phone", room: `controlling the ${this.receiver.name || "receiver"}`,
-                 local: `controlling ${this.site.localName}` }[this.target]);
+      this.say(this.target === "here" ? "playing on this phone"
+             : this.target === "room" ? `controlling the ${this.receiver.name || "receiver"}`
+             : `controlling ${this.devName()}`);
     },
-    targetName() { return { here: "This phone", room: this.receiver.name || this.site.roomName, local: this.site.localName }[this.target]; },
+    targetName() {
+      return this.target === "here" ? "This phone"
+           : this.target === "room" ? (this.receiver.name || this.site.roomName)
+           : this.devName();
+    },
 
     // ---- this box's own audio output ------------------------------------------
     async pollSpeaker() {
-      const st = await getJSON("speaker/state");
+      const t = this.target;
+      const st = await getJSON(`${this.devPath(t)}/state`);
+      if (t !== this.target) return;      // switched while it was in flight
       this.speaker = st ? { ...st, error: st.error || "" } : { ...this.speaker, error: "unreachable" };
       // the slider is a DRAFT: adopt the reported level only when the user is
       // not holding it, or the ten-second poll drags it back mid-gesture and
@@ -124,13 +139,14 @@ createApp({
       if (st && !this.speakerDragging) this.speakerDraft = st.volume ?? 0;
       clearInterval(this.speakerPoll);
       this.speakerPoll = setInterval(async () => {
-        const s = await getJSON("speaker/state");
-        if (s) { this.speaker = { ...s, error: s.error || "" }; if (!this.speakerDragging) this.speakerDraft = s.volume ?? this.speakerDraft; }
+        if (!this.onDev || t !== this.target) return;
+        const s = await getJSON(`${this.devPath(t)}/state`);
+        if (s && t === this.target) { this.speaker = { ...s, error: s.error || "" }; if (!this.speakerDragging) this.speakerDraft = s.volume ?? this.speakerDraft; }
       }, 10000);
     },
     speakerSet(level) {
       this.speakerDraft = Math.max(0, Math.min(100, Math.round(level)));
-      return this.speakerAction("", () => call("POST", "speaker/volume", { level: this.speakerDraft }));
+      return this.speakerAction("", () => call("POST", `${this.devPath()}/volume`, { level: this.speakerDraft }));
     },
     speakerVolume(step) { return this.speakerSet((this.speaker.volume ?? this.speakerDraft) + step); },
 
@@ -198,7 +214,7 @@ createApp({
 
     playTarget(s) {
       this.tab = "now";              // always show the switch happen
-      if (this.target === "local") { if (!s.mount) return; this.remember(s); return this.speakerPlay(s.mount); }
+      if (this.onDev) { if (!s.mount) return; this.remember(s); return this.speakerPlay(s.mount); }
       if (this.target !== "room") return this.play(s.mount);
       this.remember(s);
       if (s.kind === "preset") return this.startOnReceiver("tuning…", async () => { if (this.receiver.input !== "TUNER") await call("POST", "receiver/input", { name: "TUNER" }); return call("POST", "receiver/tuner", { preset: s.number }); });
@@ -229,7 +245,7 @@ createApp({
     },
     band(b) { return this.receiverAction("", () => call("POST", "receiver/tuner", { band: b, frequency: b === "FM" ? 93.1 : 1300 })); },
     volumeStep(step) {
-      if (this.target === "local") return this.speakerVolume(step);
+      if (this.onDev) return this.speakerVolume(step);
       this.volumeDraft = Math.max(0, Math.min(this.receiver.volume_max || 100, this.volumeDraft + step));
       return this.setVolume(this.volumeDraft);
     },
@@ -284,7 +300,7 @@ createApp({
     this.refresh().then(() => { this.refreshHeart(); this.mediaSession(); });
     setInterval(() => { this.tick = Date.now(); this.refresh().then(() => { this.refreshHeart(); this.mediaSession(); }); }, 10000);
     if (this.target === "room") this.pollReceiver();
-    if (this.target === "local") this.pollSpeaker();
+    if (this.onDev) this.pollSpeaker();
     if (this.tab === "sources" && this.target !== "room") this.tab = "now";
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   },
