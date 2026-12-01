@@ -258,7 +258,7 @@
     };
   };
 
-  # Broadlinc Dell core switch pairs (VLT), by name: `ssh sw1.core1` etc.
+  # Broadlinc hosts by name: Dell core switch pairs (VLT), Proxmox nodes, VMs.
   # System-wide (/etc/ssh/ssh_config) rather than HM programs.ssh, which would
   # take over ~/.ssh/config and collide with any existing file. Addresses from
   # Chris, 2026-12-01.
@@ -271,6 +271,31 @@
         HostName 10.255.2.10
     Host sw2.core2
         HostName 10.255.2.11
+
+    # Broadlinc Proxmox nodes and backend VMs (Chris, 2026-12-01).
+    Host node1
+        HostName 10.255.200.11
+        User root
+    Host node2
+        HostName 10.255.200.12
+        User root
+    Host node3
+        HostName 10.255.200.13
+        User root
+    Host node4
+        HostName 10.255.200.14
+        User root
+    Host agent-vm
+        HostName 10.255.200.243
+        User claude
+    Host mcp-server
+        HostName 10.255.200.247
+        User chris
+    Host buzz
+        HostName 10.255.200.239
+    Host ansible-ctl
+        HostName 10.255.202.2
+        User ansible
   '';
 
   # NixOS release marcus was first installed from — leave pinned.
