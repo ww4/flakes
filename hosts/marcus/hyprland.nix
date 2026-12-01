@@ -617,7 +617,10 @@ in
         font-size: 13px;
       }
       window#waybar {
-        background: rgba(46, 52, 64, 0.92);
+        /* Solid, matched to Chrome's vertical-tab sidebar (#2b373d, sampled
+           2026-12-01) so the bar reads as part of the browser. Was Nord
+           rgba(46,52,64,0.92), which rendered #2c323d over the wallpaper. */
+        background: #2b373d;
         color: #d8dee9;
       }
       #workspaces button {
