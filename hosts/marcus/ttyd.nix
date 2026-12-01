@@ -32,6 +32,12 @@ in
 {
   home.packages = [ byobuTab ];
 
+  # Super+Shift+Return: a terminal as a new TAB in the running Chrome window (on
+  # purpose not a separate or app window). Super+Return still opens kitty.
+  wayland.windowManager.hyprland.settings.bind = [
+    "$mod SHIFT, Return, exec, google-chrome-stable --new-tab http://localhost:7681"
+  ];
+
   systemd.user.services.ttyd = {
     Unit = {
       Description = "ttyd: byobu terminals in a browser tab (localhost only)";

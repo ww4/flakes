@@ -15,6 +15,7 @@ session menu (bottom-left) and pick **Hyprland** or **Plasma** anytime.
 | `Super` + `/` | **Show all keybinds** (searchable overlay) |
 | `Super` + `Return` | Open terminal (kitty) |
 | `Ctrl` + `Alt` + `T` | Terminal (Ubuntu-style; same as Super+Return) |
+| `Super` + `Shift` + `Return` | Terminal in a new Chrome tab (byobu via ttyd) |
 | `Super` + `D` (or `Space`) | App launcher (wofi) |
 | `Super` + `E` | File manager (Dolphin) |
 | `Super` + `B` | Browser (Chrome) |
@@ -132,7 +133,7 @@ and after merge comin applies it. Common first tweaks:
 
 ## Terminals in Chrome tabs
 
-Open **http://localhost:7681** in Chrome. Each tab is a byobu session (served by
+Open **http://localhost:7681** in Chrome, or press **Super+Shift+Return** (opens it as a new tab in your Chrome window). Each tab is a byobu session (served by
 `ttyd`, a user service; see `ttyd.nix`). It is reachable from marcus itself only.
 
 - **Closing or reloading a tab doesn't kill anything.** The session detaches,
