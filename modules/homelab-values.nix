@@ -189,6 +189,10 @@
     credentialsFile = config.sops.secrets."cloudflare-dns-api".path;
   };
   homelab.nextcloud = {
+    # Pinned explicitly: a change here is a MAJOR upgrade that migrates the DB on
+    # first start and has no generation rollback. Step one major at a time.
+    # 32 -> 33 on 2026-11-13 (32 is EOL-flagged in nixos-26.05).
+    package = pkgs.nextcloud33;
     adminPasswordFile = config.sops.secrets."nextcloud-admin-pass".path;
     oidcSecretFile = config.sops.secrets."nextcloud-oidc-secret".path;
   };
