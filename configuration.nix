@@ -5,7 +5,7 @@
 # 2026-09 modularization; personal values live in ./modules/homelab-values.nix).
 # To try something out, add or comment a single import below and `nixos-rebuild
 # test`; roll back with git or the boot menu.
-{ config, homelab-modules, ... }:
+{ config, pkgs, homelab-modules, ... }:
 
 let hm = homelab-modules.nixosModules; in
 {
@@ -372,10 +372,18 @@ let hm = homelab-modules.nixosModules; in
       afterUnits = [ "docker-open-notebook-kokoro.service" ];
     };
 
-    # gromit's analog out (Realtek ALC887-VD, card 0). Muted at boot like the
+    # gromit's analog out (Realtek ALC887-VD). Muted at boot like the
     # receiver: the stream runs and the jack is silent until the remote says so.
+    #
+    # Named by its ALSA id, not its index. The index is probe order, and probe
+    # order is not stable: this was card 0 when the config was written, and
+    # after the 2026-11-21 reboot it is card 1 and the HDMI output is card 0
+    # (/proc/asound/cards, checked 2026-11-30). With `0` the speaker pointed at
+    # the HDMI card, which has no PCM device 0 at all. `PCH` follows the jack.
     speaker = {
       enable = true;
+      card = "PCH";
+      device = "plughw:PCH,0";
       label = "Gromit speakers";
       defaultMount = "rainymood";           # the seamless loop, not the five-bed variety station
       # Chris set this by ear on the rain loop (2026-09-27): where it should come
@@ -492,9 +500,59 @@ let hm = homelab-modules.nixosModules; in
   # culprit entirely if it turns out to be a daemon — which is exactly what we
   # cannot yet rule out. Completeness wins until there is one sighting.
   security.auditd.enable = true;
+  #
+  # The watch is NOT in security.audit.rules. audit-rules-nixos runs before
+  # sysinit.target, ahead of udev creating /dev/snd, so a watch there fails the
+  # whole rule load, and the unit's ExecStopPost then runs `auditctl -e 0 -D`:
+  # auditing OFF until someone restarts it. That is what happened at the
+  # 2026-11-21 reboot (rules failed 13:02:05, controlC0 appeared 13:02:08).
+  # So the base rules load with no watches, and audit-mixer-watch adds this one
+  # once the card exists. It resolves the speaker card by name each boot,
+  # because the index moves (see the speaker block above).
   security.audit = {
     enable = true;
-    rules = [ "-w /dev/snd/controlC0 -p w -k mixer" ];
+    rules = [ ];
+  };
+  systemd.services.audit-mixer-watch = let
+    card = config.services.netradio.speaker.card;
+    auditctl = "${pkgs.audit.bin}/bin/auditctl";
+  in {
+    description = "Audit watch on the speaker card's mixer (key: mixer)";
+    wantedBy = [ "sound.target" ];
+    after = [ "sound.target" "audit-rules-nixos.service" ];
+    requires = [ "audit-rules-nixos.service" ];
+    # A restart of audit-rules-nixos wipes every rule (-D); come back with it.
+    partOf = [ "audit-rules-nixos.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      RuntimeDirectory = "audit-mixer-watch";
+    };
+    # sound.target is reached when the FIRST card appears, which may be HDMI,
+    # so wait for this card by name rather than trusting the ordering.
+    script = ''
+      card=${card}
+      ctl=
+      for _ in $(seq 1 60); do
+        case "$card" in
+          *[!0-9]*) n=$(readlink "/proc/asound/$card" 2>/dev/null || true); n=''${n#card} ;;
+          *) n=$card ;;
+        esac
+        if [ -n "$n" ] && [ -e "/dev/snd/controlC$n" ]; then ctl=/dev/snd/controlC$n; break; fi
+        sleep 1
+      done
+      if [ -z "$ctl" ]; then
+        echo "sound card '$card' never appeared; mixer watch NOT set" >&2
+        exit 1
+      fi
+      ${auditctl} -w "$ctl" -p w -k mixer
+      echo "$ctl" > /run/audit-mixer-watch/path
+      echo "watching $ctl (card $card)"
+    '';
+    preStop = ''
+      ctl=$(cat /run/audit-mixer-watch/path 2>/dev/null || true)
+      [ -n "$ctl" ] && ${auditctl} -W "$ctl" -p w -k mixer || true
+    '';
   };
   # Default is 8 MiB x 5, which at our own polling rate is about three days.
   # 200 MiB spans a fortnight, which is longer than the gaps between the three
