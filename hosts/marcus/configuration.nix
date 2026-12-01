@@ -125,7 +125,7 @@
     useUserPackages = true;
     backupFileExtension = "hm-backup";
     users.chris = {
-      imports = [ ../../home ./hyprland.nix ];
+      imports = [ ../../home ./hyprland.nix ./ttyd.nix ];
 
       # ~/bin on PATH. Chris keeps hand-written scripts there (record-meeting);
       # they were only callable by full path. Note this is NOT the same

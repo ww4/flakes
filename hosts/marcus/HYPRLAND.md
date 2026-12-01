@@ -129,3 +129,16 @@ and after merge comin applies it. Common first tweaks:
 - **Monitor layout/resolution/scale:** no editing needed — use `Super` + `Shift` + `M` (nwg-displays); `Super` + `Shift` + `D` resets it if the screen goes dark.
 - **Idle timeouts:** the `listener` blocks in `services.hypridle.settings`.
 - **Bar contents:** `programs.waybar.settings.mainBar.modules-*`.
+
+## Terminals in Chrome tabs
+
+Open **http://localhost:7681** in Chrome. Each tab is a byobu session (served by
+`ttyd`, a user service; see `ttyd.nix`). It is reachable from marcus itself only.
+
+- **Closing or reloading a tab doesn't kill anything.** The session detaches,
+  and the next tab you open resumes it. Type `exit` to end a session for good.
+- If every session is already open in a tab, a new tab starts a new session.
+- Chrome keeps **Ctrl+W** (closes the tab; the session survives), Ctrl+T, Ctrl+N
+  and **F5** (reload) for itself. Byobu's other F-keys (F2 new window, F3/F4
+  switch) work.
+- Copy/paste: Ctrl+Shift+C / Ctrl+Shift+V, the same as kitty.
