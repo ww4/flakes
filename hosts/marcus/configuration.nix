@@ -258,6 +258,21 @@
     };
   };
 
+  # Broadlinc Dell core switch pairs (VLT), by name: `ssh sw1.core1` etc.
+  # System-wide (/etc/ssh/ssh_config) rather than HM programs.ssh, which would
+  # take over ~/.ssh/config and collide with any existing file. Addresses from
+  # Chris, 2026-12-01.
+  programs.ssh.extraConfig = ''
+    Host sw1.core1
+        HostName 10.255.2.2
+    Host sw2.core1
+        HostName 10.255.2.3
+    Host sw1.core2
+        HostName 10.255.2.10
+    Host sw2.core2
+        HostName 10.255.2.11
+  '';
+
   # NixOS release marcus was first installed from — leave pinned.
   system.stateVersion = "25.05";
 }
