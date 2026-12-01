@@ -378,7 +378,18 @@ in
       # maximized window makes every new window on the workspace stack over it
       # instead of tiling (2026-11-30). Super+Shift+F still maximizes on purpose.
       # 0.53+ syntax; windowrulev2 is a config error on 0.55.
-      windowrule = [ "suppress_event maximize, match:class .*" ];
+      windowrule = [
+        "suppress_event maximize, match:class .*"
+        # "Smart gaps": a lone tiled window (w[tv1]) or a maximized one (f[1]) fills
+        # the screen below Waybar with no border or rounding. Two or more tiled
+        # windows keep the normal gaps + blue border (2026-12-01, Chris).
+        "border_size 0, rounding 0, match:float false, match:workspace w[tv1]"
+        "border_size 0, rounding 0, match:float false, match:workspace f[1]"
+      ];
+      workspace = [
+        "w[tv1], gapsout:0, gapsin:0"
+        "f[1], gapsout:0, gapsin:0"
+      ];
 
       bind = [
         "$mod, Return, exec, $terminal"
