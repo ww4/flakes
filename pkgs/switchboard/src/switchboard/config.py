@@ -146,7 +146,21 @@ class Settings(BaseSettings):
     #
     # So this arms a CANDIDATE and reports nothing. Confirmation happens later,
     # and only if the move was retained — which is what keeps a blip quiet.
-    btc_step_pct: float = 1.5               # a move this big inside the window arms a candidate
+    #
+    # ⚠️ 2026-11-30: a FLAT 1.5% was routine, not a step. With hourly sigma
+    # near 0.8% it armed about twice a day: 20 feed items in 10 days, 17 of
+    # them 1.5-2%, 12 of which the model itself said had no news behind them.
+    # Chris: "if Bitcoin is more volatile in general now, that should
+    # automatically dampen down our sensitivity". So the arming bar is now
+    # max(btc_step_pct, btc_step_vol_k x hourly sigma over the past WEEK).
+    # Replayed on those 20: the past-DAY sigma backfired (a quiet Sunday
+    # shrinks it, so noise looks big, and at 3x it dropped the PCE and Nasdaq
+    # stories). The weekly one at 2x dropped only no-news moves; with the
+    # floor at 1.75% it kept 9 of 20 and 4 of the 5 real stories.
+    btc_step_pct: float = 1.75              # floor: a move this big inside the window may arm a candidate
+    btc_step_vol_k: float = 2.0             # ...and it must also be this many hourly sigmas
+    btc_step_vol_hours: int = 168           # ...measured over this many trailing hours (a week)
+    btc_step_vol_min_hours: int = 24        # below this much history, the floor alone applies
     btc_step_window_s: float = 75 * 60      # ...measured over at most this long
     btc_step_confirm_s: float = 60 * 60     # wait this long before judging whether it held
     btc_step_retain_frac: float = 0.6       # this much of the move must still be present to fire
@@ -172,10 +186,17 @@ class Settings(BaseSettings):
     # is dropped rather than recorded as a move.
     btc_stale_after_s: float = 3600         # warn ONCE when no good sample this long
     btc_reexplain_after_s: float = 12 * 3600  # a standing move re-explained no more often than this
-    btc_history_keep_s: float = 26 * 3600
+    # A week plus margin, for the step detector's volatility baseline (about
+    # 1,000 ten-minute samples). The slow test still reads only its last 25 h.
+    btc_history_keep_s: float = 170 * 3600
     btc_sample_min_gap_s: float = 480       # record a sample at least this often even if price is flat
     btc_explain_timeout_s: float = 150.0
     btc_notify: bool = True                 # one ntfy when a new move is explained (quiet-hours-gated)
+    # Chris, 2026-11-30: "add your own gate on top where you check for news and
+    # don't report if there's no news." The explanation now starts with a
+    # CATALYST yes/no line. A "no" is still stored for the phone ("why did
+    # bitcoin move" gets an answer) but it does not go to the feed or ntfy.
+    btc_require_catalyst: bool = True
     # Each explained move is also appended to a small rolling Atom feed on disk,
     # which the digest vhost already serves (/var/lib/digest is claude-owned and
     # published at digest.rosemaryacres.com). Newsdesk polls that URL as one
