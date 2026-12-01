@@ -294,7 +294,8 @@
     Host buzz
         HostName 10.255.200.239
     Host ansible-ctl
-        HostName 10.255.202.2
+        # Over the tailnet (Chris, 2026-12-01); was LAN 10.255.202.2.
+        HostName 100.119.135.69
         User ansible
 
     # Broadlinc MikroTik routers, core + towers (Chris, 2026-12-01). Port and
