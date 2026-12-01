@@ -296,6 +296,51 @@
     Host ansible-ctl
         HostName 10.255.202.2
         User ansible
+
+    # Broadlinc MikroTik routers, core + towers (Chris, 2026-12-01). Port and
+    # user are shared, set once in the block after the list.
+    Host core1
+        HostName 10.255.255.1
+    Host core2
+        HostName 10.255.255.2
+    Host border1
+        HostName 10.255.255.3
+    Host border2
+        HostName 10.255.255.4
+    Host rr1
+        HostName 10.255.255.5
+    Host rr2
+        HostName 10.255.255.6
+    Host ubiquiti-mikrotik
+        HostName 10.255.255.7
+    Host new-liberty
+        HostName 10.255.255.8
+    Host longridge
+        HostName 10.255.255.9
+    Host elk-creek
+        HostName 10.255.255.11
+    Host telrad-mikrotik
+        HostName 10.255.255.12
+    Host browns-bottom
+        HostName 10.255.255.13
+    Host squiresville
+        HostName 10.255.255.14
+    Host owen-tower
+        HostName 10.255.255.15
+    Host bucks-run
+        HostName 10.255.255.16
+    Host bells-ridge
+        HostName 10.255.255.17
+    Host hammond
+        HostName 10.255.255.18
+    Host fairview
+        HostName 10.255.255.19
+    Host hesler
+        HostName 10.255.255.20
+
+    Host core1 core2 border1 border2 rr1 rr2 ubiquiti-mikrotik new-liberty longridge elk-creek telrad-mikrotik browns-bottom squiresville owen-tower bucks-run bells-ridge hammond fairview hesler
+        Port 3722
+        User ChrisS
   '';
 
   # NixOS release marcus was first installed from — leave pinned.
