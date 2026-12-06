@@ -122,6 +122,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/internet-usage         # internet-only byte counters (nftables): gromit's and the IoT segment's share
     ./modules/services/internet-usage/snmp.nix  # house total from the switch's ONT port (SNMP) + the "Internet usage" dashboard
     ./modules/services/home-assistant.nix   # house device hub (Refoss, ESPHome, Govee BLE, Midea), LAN/tailnet :8124 — no vhost yet
+    ./modules/services/postgresql-major-upgrade.nix  # one-shot pg_upgrade when services.postgresql.package changes major
     ./modules/services/mam-seedbox.nix      # INERT (enable=false): registers the AirVPN exit IP with MAM's dynamic-seedbox API on change
     hm.recyclarr
     ./modules/services/arr-settings.nix     # declarative Sonarr/Radarr/Prowlarr app settings (recyclarr owns profiles/CFs)

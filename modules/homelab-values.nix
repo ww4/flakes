@@ -202,6 +202,11 @@
     topic = "gromit-alerts";
   };
 
+  # PostgreSQL major version. 14 went EOL 2026-11-12. The data migration runs
+  # itself at deploy time: modules/services/postgresql-major-upgrade.nix
+  # (pg_upgrade, copy mode; /var/lib/postgresql/14 stays as the rollback).
+  services.postgresql.package = pkgs.postgresql_17;
+
   # Nightly database backups. Dump named databases individually (pg_dump per
   # DB) rather than pg_dumpall — pg_dumpall aborts entirely if any one
   # database fails, which silently broke ALL backups for 16 months when the
