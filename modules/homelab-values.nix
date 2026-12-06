@@ -689,6 +689,10 @@
       # The .git dir is ~3.7 MB of that and is kept deliberately — it IS the
       # history. No attachments in the space, so nothing to exclude.
       "/var/lib/silverbullet"
+      # Home Assistant (2026-11-29): onboarding, owner account and every UI-added
+      # integration live in .storage here, plus the 10-day SQLite recorder.
+      # Small; losing it means redoing every device pairing.
+      "/var/lib/hass"
       "/var/backup/postgresql"
       # Stacks book catalog. The database (the only record of what the flood
       # destroyed) rides /var/backup/postgresql above — "stacks" is in the
