@@ -13,9 +13,10 @@
 #   esphome    the ESPHome devices: Bluetooth proxies, meter camera, sensors.
 #              HA connects OUT to them on their native API (tcp/6053), so no
 #              inbound firewall rule is needed for that.
-#   bluetooth  required for ESPHome Bluetooth proxies (no adapter on gromit
-#              is needed; the proxies relay over Wi-Fi)
-#   govee_ble  the Govee thermo-hygrometers, heard passively via the proxies
+#   bluetooth  gromit's own USB adapter (TP-Link UB500, Realtek RTL8761BU,
+#              plugged in 2026-12-06) through BlueZ, plus any ESPHome
+#              Bluetooth proxies relaying over Wi-Fi for rooms it can't reach
+#   govee_ble  the Govee thermo-hygrometers, heard passively (no pairing)
 #   (midea     the two Midea dehumidifiers: NOT available in this nixpkgs' HA;
 #              later, via the midea_ac_lan custom component)
 #   prometheus HA states -> the existing Prometheus/Grafana for long history
@@ -94,6 +95,14 @@ in
     "f ${config.services.home-assistant.configDir}/scenes.yaml 0644 hass hass"
     "f ${config.services.home-assistant.configDir}/scripts.yaml 0644 hass hass"
   ];
+
+  # BlueZ for the USB Bluetooth adapter. HA's bluetooth integration talks to
+  # bluetoothd over D-Bus; without it the adapter sits DOWN (hci0 was found
+  # and its rtl8761bu firmware loaded, but nothing brought it up).
+  hardware.bluetooth = {
+    enable = true;
+    powerOnBoot = true;
+  };
 
   # LAN + tailnet only, the Jellyfin pattern (modules/networking.nix).
   # mDNS (udp/5353) for ESPHome/Govee discovery is already open: avahi's
