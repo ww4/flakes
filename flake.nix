@@ -74,6 +74,15 @@
     # Bump with `nix flake update nixpkgs-php`.
     nixpkgs-php.url = "github:nixos/nixpkgs/nixos-26.05";
 
+    # nixos-26.11 — ONLY for the home-assistant package (modules/services/
+    # home-assistant.nix). 26.05 ships HA 2026.5, whose map draws CARTO tiles
+    # that CARTO now watermarks "API KEY REQUIRED" without a key; HA 2026.9+
+    # serves OpenStreetMap tiles itself (map_tiles), no key. Imported as plain
+    # pkgs, no module eval (the NixOS module still comes from the main pin).
+    # Drop this input when the main pin moves to 26.11.
+    # Bump with `nix flake update nixpkgs-hass`.
+    nixpkgs-hass.url = "github:nixos/nixpkgs/nixos-26.11";
+
     # Pinned 25.05 nixpkgs — ONLY for the T480 fingerprint flake below. Its
     # python-validity daemon predates the nixpkgs Python "pyproject" change and
     # won't build against unstable's stricter Python builder. Building that one
@@ -91,7 +100,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixpkgs-2505, nixpkgs-silverbullet, nixpkgs-php, vscode-server, home-manager, comin, homelab-modules, agent-modules, sops-nix, disko, nixos-06cb-009a-fingerprint-sensor }:
+  outputs = { self, nixpkgs, nixpkgs-2505, nixpkgs-silverbullet, nixpkgs-php, nixpkgs-hass, vscode-server, home-manager, comin, homelab-modules, agent-modules, sops-nix, disko, nixos-06cb-009a-fingerprint-sensor }:
     let
       system = "x86_64-linux";
       lib = nixpkgs.lib;
@@ -103,10 +112,11 @@
           inherit system;
           # nixpkgs-silverbullet: consumed only by modules/services/silverbullet.nix.
           # nixpkgs-php: consumed only by modules/php-security-pin.nix (CVE-2026-109618).
+          # nixpkgs-hass: consumed only by modules/services/home-assistant.nix.
           # homelab-modules: the public library — configuration.nix imports from it.
           # agent-modules is in specialArgs so modules/agent/skills.nix can call
           # its lib.mkSkills. nixosModules.agent is passed separately below.
-          specialArgs = { inherit nixpkgs-silverbullet nixpkgs-php homelab-modules agent-modules; };
+          specialArgs = { inherit nixpkgs-silverbullet nixpkgs-php nixpkgs-hass homelab-modules agent-modules; };
           modules = [
             ./configuration.nix
             vscode-server.nixosModules.default
