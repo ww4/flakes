@@ -44,7 +44,15 @@
 # UI as soon as any of those keys appears in YAML, and the NixOS module would
 # otherwise inject `time_zone` from time.timeZone (seen in the 2026-11-29
 # build). Onboarding's location step needs that page editable.
-{ config, lib, pkgs, ... }:
+#
+# Package: HA comes from the nixpkgs-hass input (nixos-26.11, HA 2026.11), NOT
+# the main 26.05 pin (HA 2026.5). Since early Dec 2026 CARTO watermarks every
+# keyless tile "API KEY REQUIRED", and 2026.5's map drew CARTO tiles with no
+# place to enter a key. HA 2026.9 added map_tiles (pulled in by `frontend`):
+# HA proxies OpenStreetMap tiles itself, no key. The NixOS module is still the
+# 26.05 one; it applies extraComponents by overriding this package. Drop the
+# input and this line when the main pin moves to 26.11.
+{ config, lib, pkgs, nixpkgs-hass, ... }:
 
 let
   port = 8124;
@@ -52,6 +60,9 @@ in
 {
   services.home-assistant = {
     enable = true;
+    package = (import nixpkgs-hass {
+      inherit (pkgs.stdenv.hostPlatform) system;
+    }).home-assistant;
     extraComponents = [
       # what onboarding and the default UI need (nixpkgs' recommended set)
       "default_config"
