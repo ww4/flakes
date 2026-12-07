@@ -58,6 +58,10 @@ let
   port = 8124;
 in
 {
+  # Floors, labels, areas, device names and entity IDs: declared there and
+  # converged through the API (HA keeps them out of YAML).
+  imports = [ ./home-assistant-registry.nix ];
+
   services.home-assistant = {
     enable = true;
     package = (import nixpkgs-hass {
