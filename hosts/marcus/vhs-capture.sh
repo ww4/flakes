@@ -15,13 +15,13 @@
 # in the file and its start is written to the .json (content_end_s); trimming
 # happens later in cleanup, never by deleting anything here.
 #
-# Knobs (environment): VHS_DIR VHS_INPUT=svideo|composite VHS_VIDEO_DEV
+# Knobs (environment): VHS_DIR VHS_INPUT=composite|svideo VHS_VIDEO_DEV
 #   VHS_AUDIO_SOURCE (a PipeWire/Pulse source name) VHS_BLANK_SECS=120
 #   VHS_STALL_SECS=60 VHS_MAX_SECS=22200 (6h10m, a T-120 in EP)
 #   VHS_MIN_FREE_GB=40 VHS_NO_PREVIEW=1 VHS_TEST=1 (synthetic source, no hardware)
 
 VHS_DIR=${VHS_DIR:-/srv/vhs-capture}
-VHS_INPUT=${VHS_INPUT:-svideo}
+VHS_INPUT=${VHS_INPUT:-composite}   # the Samsung DVD-V2000 sends VHS out composite only (S-Video is DVD-only)
 VHS_BLANK_SECS=${VHS_BLANK_SECS:-120}
 VHS_STALL_SECS=${VHS_STALL_SECS:-60}
 VHS_MAX_SECS=${VHS_MAX_SECS:-22200}
