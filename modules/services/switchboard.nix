@@ -48,6 +48,8 @@ let
     SWITCHBOARD_ANNOUNCE_TTS = cfg.announceTts;
     SWITCHBOARD_KOKORO_VOICE = cfg.kokoroVoice;
     SWITCHBOARD_KOKORO_AUDITION = builtins.toJSON cfg.kokoroAudition;   # pydantic parses a JSON list
+    SWITCHBOARD_ALERT_TARGETS = builtins.toJSON cfg.alerts.targets;   # rung in order each escalation round
+    SWITCHBOARD_ALERTS_DRY_RUN = lib.boolToString cfg.alerts.dryRun;
   };
 in
 {
@@ -162,6 +164,29 @@ in
       default = "PJSIP/101";
       description = "Handset to ring for call-backs and `switchboard call`.";
     };
+
+    # House alerts (pkgs/switchboard/src/switchboard/alerts.py): Home Assistant
+    # raises them on the hook's /v1/alert; the hook notifies, then rings these.
+    alerts = {
+      targets = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ cfg.callbackChannel ];
+        example = [ "PJSIP/101" "PJSIP/106" "PJSIP/lock3-trunk/+15025550100" ];
+        description = ''
+          Asterisk channels rung, in order, on each escalation round of an
+          unacknowledged house alert (each a ring-gap apart; the round stops at
+          the first 1 pressed). Today: Chris's Linphone (101). To add a VoIP
+          deskphone, give it an extension in services.homelab-pbx.extensions and
+          append "PJSIP/<ext>". Once the outside line (Lock3 DID) is up, a cell
+          number is "PJSIP/<trunk-endpoint>/<number>" (Dial syntax for pjsip).
+        '';
+      };
+      dryRun = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Log calls and pushes instead of placing/sending them (for testing the clock).";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -187,6 +212,9 @@ in
       "d ${stateDir}/answers  0755 claude asterisk -"
       "d ${stateDir}/notes    0750 claude asterisk 30d"   # note recordings, for recovering a mis-heard word
       "d ${stateDir}/calls    0755 claude asterisk 90d"   # escalation call records (called / acknowledged)
+      # House-alert state (alerts.py): one JSON per alert + the ntfy outbox. 90d
+      # sweeps long-cleared records; an alert is rewritten on every state change.
+      "d ${stateDir}/alerts   0750 claude claude 90d"
     ];
 
     # The physical-hazard tier: Alertmanager posts `tier="physical"` alerts to
@@ -194,7 +222,7 @@ in
     # asks for a 1 to acknowledge. Separate from the AGI unit so a busy call
     # never delays an escalation, and so it can be restarted independently.
     systemd.services.switchboard-hook = {
-      description = "switchboard escalation webhook (Alertmanager -> phone call)";
+      description = "switchboard escalation webhook (Alertmanager + Home Assistant house alerts -> push, then phone calls)";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
       environment = env // { HOME = "/home/claude"; };

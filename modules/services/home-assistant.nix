@@ -150,6 +150,8 @@ in
     # Floors, labels, areas, device names and entity IDs: declared there and
     # converged through the API (HA keeps them out of YAML).
     ./home-assistant-registry.nix
+    # House alerts: rest_commands to the switchboard hook (push, then phone calls).
+    ./home-assistant-alerts.nix
     "${nixpkgs-hass}/nixos/modules/services/home-automation/home-assistant.nix"
   ];
   disabledModules = [ "services/home-automation/home-assistant.nix" ];
