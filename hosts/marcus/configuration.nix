@@ -117,6 +117,12 @@
   };
   security.sudo.wheelNeedsPassword = false;   # marcus's existing behavior (physical, single-household)
 
+  # --- VHS capture landing dir (./vhs-capture.nix) ---
+  # Lossless tape captures, ~25 GB/hour. chris writes; group `users` (which
+  # includes the claude agent) can read, so the agent can check each capture and
+  # copy it off to gromit. setgid keeps new files in the group.
+  systemd.tmpfiles.rules = [ "d /srv/vhs-capture 2775 chris users - -" ];
+
   # Home-Manager for chris: the shared fleet home (../../home: shell/git/vscode/
   # packages) PLUS marcus's Hyprland desktop (./hyprland.nix). Mirrors the knobs
   # from modules/home-manager.nix. mary keeps plain KDE (no HM).
@@ -125,7 +131,7 @@
     useUserPackages = true;
     backupFileExtension = "hm-backup";
     users.chris = {
-      imports = [ ../../home ./hyprland.nix ./ttyd.nix ];
+      imports = [ ../../home ./hyprland.nix ./ttyd.nix ./vhs-capture.nix ];
 
       # ~/bin on PATH. Chris keeps hand-written scripts there (record-meeting);
       # they were only callable by full path. Note this is NOT the same
