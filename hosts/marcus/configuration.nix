@@ -99,6 +99,13 @@
   # laptop with no media pool.
   users.groups.media = { };
 
+  # VHS capture testing (./vhs-capture.nix): Chris wants the agent to drive test
+  # captures over SSH (he presses play, the agent records). The stick's nodes are
+  # root:video / root:audio 0660 and the logind uaccess ACL only covers the
+  # seated user, so the agent needs the groups. Marcus-only; this also opens the
+  # built-in webcam and microphone to the agent. Chris approved it 2026-12-07.
+  users.users.claude.extraGroups = [ "video" "audio" ];
+
   users.users.chris = {
     isNormalUser = true;
     description = "Chris";

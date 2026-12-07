@@ -77,14 +77,24 @@ else
   v4l2-ctl -d "$dev" -i "$idx" >/dev/null || die "could not select input $idx on $dev"
   v4l2-ctl -d "$dev" -s ntsc >/dev/null || die "could not set NTSC on $dev"
 
+  # Audio: through PipeWire when there is a desktop session (chris at the
+  # launcher), straight from ALSA when there is none (the agent over SSH, which
+  # has no PipeWire of its own). VHS_AUDIO_SOURCE=alsa:<card> forces ALSA.
   asrc=${VHS_AUDIO_SOURCE:-}
-  if [ -z "$asrc" ]; then
+  if [ -z "$asrc" ] && pactl info >/dev/null 2>&1; then
     asrc=$(pactl list short sources | awk '!/\.monitor/ && tolower($2) ~ /cx231xx|em28|elgato|usbtv|video_capture/ { print $2; exit }')
   fi
-  [ -n "$asrc" ] || die "no audio source from the stick — 'pactl list short sources' shows: $(pactl list short sources | awk '{print $2}' | tr '\n' ' ')"
+  if [ -z "$asrc" ]; then
+    card=$(awk -F'[][]' '/^ *[0-9]+ \[/ { id=$2; gsub(/ /, "", id); if (tolower($0) ~ /cx231xx|em28xx|usbtv/) { print id; exit } }' /proc/asound/cards)
+    [ -n "$card" ] && asrc="alsa:$card"
+  fi
+  [ -n "$asrc" ] || die "no audio device from the stick — /proc/asound/cards shows: $(tr -s ' ' < /proc/asound/cards | tr '\n' ' ')"
 
   vin=(-f v4l2 -thread_queue_size 1024 -i "$dev")
-  ain=(-f pulse -thread_queue_size 1024 -sample_rate 48000 -channels 2 -i "$asrc")
+  case "$asrc" in
+    alsa:*) ain=(-f alsa -thread_queue_size 1024 -sample_rate 48000 -channels 2 -i "hw:CARD=${asrc#alsa:}") ;;
+    *)      ain=(-f pulse -thread_queue_size 1024 -sample_rate 48000 -channels 2 -i "$asrc") ;;
+  esac
   vdesc="$dev input $idx ($VHS_INPUT)"; adesc="$asrc"
 fi
 
