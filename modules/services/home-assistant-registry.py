@@ -69,9 +69,12 @@ EVENTS = (
 # section. Deliberately NOT latitude, longitude or the home zone radius: this
 # repo is PUBLIC (Forgejo private=false, mirrored to GitHub), so the house's
 # coordinates must never be written into it, and onboarding asks for the
-# location again on a from-scratch rebuild anyway. Nothing else (location_name,
-# URLs) is tracked either.
-CORE_KEYS = ("country", "currency", "elevation", "language", "time_zone", "unit_system")
+# location again on a from-scratch rebuild anyway. external_url IS tracked
+# (https://ha.rosemaryacres.com, already public in DNS and this repo):
+# notifications, the companion app and share links use it. internal_url is
+# NOT: unset, HA works out its own LAN address, and a hardcoded one would be
+# the house's LAN IP in a public repo. location_name is not tracked either.
+CORE_KEYS = ("country", "currency", "elevation", "external_url", "language", "time_zone", "unit_system")
 ATTRIBUTION = (
     "🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
     "https://claude.ai/code/session_01CkdefDG4xoWAE43FccNS1J"
