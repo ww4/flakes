@@ -1,4 +1,4 @@
-# vhs-capture — record one VHS tape from the Elgato Video Capture stick (em28xx)
+# vhs-capture — record one VHS tape from the Elgato Video Capture stick
 # to a lossless file, with a live preview, stopping on its own at end of tape.
 #
 #   vhs-capture [tape-name]       (prompts for a name if none given)
@@ -27,7 +27,7 @@ VHS_STALL_SECS=${VHS_STALL_SECS:-60}
 VHS_MAX_SECS=${VHS_MAX_SECS:-22200}
 VHS_MIN_FREE_GB=${VHS_MIN_FREE_GB:-40}
 
-die() { echo "vhs-capture: $*" >&2; notify-send -u critical "VHS capture" "$*" 2>/dev/null || true; exit 1; }
+die() { echo "vhs-capture: $*" >&2; timeout 5 notify-send -u critical "VHS capture" "$*" 2>/dev/null || true; exit 1; }
 
 # --- name -------------------------------------------------------------------
 name=${1:-}
@@ -58,14 +58,17 @@ else
   if [ -z "$dev" ]; then
     for d in /sys/class/video4linux/video*; do
       [ -e "$d/device/driver" ] || continue
-      if [ "$(basename "$(readlink -f "$d/device/driver")")" = em28xx ]; then
-        dev=/dev/$(basename "$d"); break
-      fi
+      # The stick on marcus is the Elgato Video Capture V2 (0fd9:0037, cx231xx);
+      # the original Elgato stick is em28xx. Accept either.
+      # (The glob is video* only, so the stick's vbi0 node is never picked.)
+      case "$(basename "$(readlink -f "$d/device/driver")")" in
+        cx231xx|em28xx) dev=/dev/$(basename "$d"); break ;;
+      esac
     done
   fi
-  [ -n "$dev" ] && [ -e "$dev" ] || die "capture stick not found — is the Elgato plugged in? (no em28xx video device)"
+  [ -n "$dev" ] && [ -e "$dev" ] || die "capture stick not found — is the Elgato plugged in? (no cx231xx/em28xx video device)"
 
-  # Pick the input by name; em28xx boards call them e.g. "Composite1" / "S-Video".
+  # Pick the input by name; the drivers call them e.g. "Composite1" / "S-Video".
   want='s-video|svideo'; [ "$VHS_INPUT" = composite ] && want='composite'
   idx=$(v4l2-ctl -d "$dev" --list-inputs | awk -v want="$want" '
     /^[[:space:]]*Input[[:space:]]*:/ { i=$NF }
@@ -76,7 +79,7 @@ else
 
   asrc=${VHS_AUDIO_SOURCE:-}
   if [ -z "$asrc" ]; then
-    asrc=$(pactl list short sources | awk '!/\.monitor/ && tolower($2) ~ /em28|elgato|usbtv|video_capture/ { print $2; exit }')
+    asrc=$(pactl list short sources | awk '!/\.monitor/ && tolower($2) ~ /cx231xx|em28|elgato|usbtv|video_capture/ { print $2; exit }')
   fi
   [ -n "$asrc" ] || die "no audio source from the stick — 'pactl list short sources' shows: $(pactl list short sources | awk '{print $2}' | tr '\n' ' ')"
 
@@ -162,5 +165,5 @@ EOF
 hm=$(printf '%dh%02dm' $((dur / 3600)) $((dur % 3600 / 60)))
 msg="$name: $hm, $size, ${dup:-?} duplicated frames — $reason"
 echo; echo "$msg"
-notify-send "VHS capture finished" "$msg" 2>/dev/null || true
+timeout 5 notify-send "VHS capture finished" "$msg" 2>/dev/null || true
 if [ -t 0 ] && [ -z "${VHS_TEST:-}" ]; then read -r -p "Press Enter to close." _; fi
