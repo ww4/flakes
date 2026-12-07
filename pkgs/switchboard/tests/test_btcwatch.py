@@ -423,3 +423,136 @@ def test_a_brief_gap_is_not_called_stale(tmp_path, monkeypatch):
     monkeypatch.setattr(btcwatch, "_post_ntfy", lambda *a, **k: True)
     now = 1_000_000.0
     assert btcwatch._note_stale(s, [(now - 600, 76000.0)], now) is None
+
+
+# ── volatility-relative step bar + news gate (2026-11-30) ──────────────────
+# A flat 1.5% armed about twice a day once hourly sigma sat near 0.8%, and most
+# of what came through had no news behind it (Chris: "if Bitcoin is more
+# volatile in general now, that should automatically dampen our sensitivity").
+
+import asyncio
+import random
+
+
+def _week(now, hourly_sigma_pct, seed=7, hours=170, start=60000.0):
+    """A random walk of `hours` hourly closes with roughly this hourly sigma."""
+    rng = random.Random(seed)
+    p, out = start, []
+    for i in range(hours):
+        p *= math.exp(rng.gauss(0, hourly_sigma_pct / 100))
+        out.append((now - (hours - i) * H, p))
+    return out
+
+
+def _bar(hist, now, **kw):
+    d = dict(floor_pct=1.75, vol_k=2.0, vol_hours=168, vol_min_hours=24)
+    d.update(kw)
+    return btcwatch.step_bar(hist, now, **d)
+
+
+def test_step_bar_is_the_floor_without_a_day_of_history():
+    now = 1_000_000.0
+    bar, sigma = _bar(_week(now, 1.5, hours=12), now)
+    assert bar == 1.75 and sigma is None
+
+
+def test_step_bar_is_the_floor_in_a_calm_week():
+    now = 1_000_000.0
+    bar, sigma = _bar(_week(now, 0.4), now)
+    assert sigma is not None and sigma < 0.8
+    assert bar == 1.75
+
+
+def test_step_bar_rises_with_a_choppy_week():
+    now = 1_000_000.0
+    bar, sigma = _bar(_week(now, 1.3), now)
+    assert sigma > 1.0
+    assert abs(bar - 2 * sigma) < 1e-9 and bar > 2.0
+
+
+def test_step_bar_ignores_the_step_it_is_judging():
+    """The newest two hours are excluded, so a big step cannot raise its own bar."""
+    now = 1_000_000.0
+    calm = _week(now - 2 * H, 0.3)
+    spiked = calm + [(now - H, calm[-1][1] * 1.05), (now, calm[-1][1] * 1.05)]
+    bar, sigma = _bar(spiked, now)
+    assert bar == 1.75 and sigma < 0.5, "a 5% step must not lift its own bar"
+
+
+def test_choppy_week_does_not_arm_a_2pct_step(tmp_path):
+    s = _settings(tmp_path)
+    now = 1_000_000.0
+    hist = _week(now - 3600, 1.3)
+    base = hist[-1][1]
+    hist += [(now - 1800, base), (now - 1200, base * 1.005), (now - 600, base * 1.015), (now, base * 1.021)]
+    move, status = btcwatch.step_tick(s, hist, now, base * 1.021)
+    assert move is None and status is None, "2.1% is inside a 1.3%-sigma week's normal swing"
+
+
+def test_calm_week_still_arms_the_same_step(tmp_path):
+    s = _settings(tmp_path)
+    now = 1_000_000.0
+    hist = _week(now - 3600, 0.4)
+    base = hist[-1][1]
+    hist += [(now - 1800, base), (now - 1200, base * 1.005), (now - 600, base * 1.015), (now, base * 1.021)]
+    move, status = btcwatch.step_tick(s, hist, now, base * 1.021)
+    assert move is None and "ARMED" in status and "weekly sigma" in status
+
+
+def test_floor_no_longer_arms_a_1_6pct_step(tmp_path):
+    s = _settings(tmp_path)
+    now = 1_000_000.0
+    hist = minutely(now, [60000, 60010, 60300, 60700, 60960])   # +1.6%
+    move, status = btcwatch.step_tick(s, hist, now, 60960.0)
+    assert move is None and status is None
+
+
+def test_split_catalyst_reads_yes_and_no():
+    yes, body = btcwatch.split_catalyst("CATALYST: yes\nThe Fed cut rates.")
+    assert yes is True and body.strip() == "The Fed cut rates."
+    no, body = btcwatch.split_catalyst("  catalyst: No\n\nIt looks technical.")
+    assert no is False and body.strip() == "It looks technical."
+
+
+def test_split_catalyst_tolerates_markdown_bold():
+    c, body = btcwatch.split_catalyst("**CATALYST: no**\nNothing happened.")
+    assert c is False and "CATALYST" not in body
+
+
+def test_split_catalyst_missing_line_is_none_and_body_untouched():
+    c, body = btcwatch.split_catalyst("ETF outflows hit a record.")
+    assert c is None and body == "ETF outflows hit a record."
+
+
+def _run_with(tmp_path, monkeypatch, catalyst, require=True):
+    feed = tmp_path / "feed.xml"
+    s = _settings(tmp_path, btc_feed_path=feed, btc_require_catalyst=require)
+    sent = []
+
+    async def fake_price(settings, last_price=None):
+        return (0.0, 60000.0, "mempool")
+
+    monkeypatch.setattr(btcwatch, "sample_price", fake_price)
+    monkeypatch.setattr(btcwatch, "detect", lambda *a, **k: btcwatch.Move("up", 2.5, 58500.0, 60000.0, 60000.0, 60))
+    monkeypatch.setattr(btcwatch, "explain", lambda settings, move: ("Some reason.", catalyst))
+    monkeypatch.setattr(btcwatch, "_notify", lambda settings, move, text: sent.append(text))
+    out = asyncio.run(btcwatch.run(s, now_ts=2_000_000.0))
+    return s, out, sent
+
+
+def test_no_catalyst_is_stored_for_the_phone_but_not_reported(tmp_path, monkeypatch):
+    s, out, sent = _run_with(tmp_path, monkeypatch, catalyst=False)
+    assert out["explained"] == "new" and out["reported"] is False
+    assert btcwatch._load_move(s)["text"] == "Some reason.", "the phone still gets an answer"
+    assert btcwatch._load_moves(s) == [] and sent == []
+
+
+def test_catalyst_is_reported(tmp_path, monkeypatch):
+    s, out, sent = _run_with(tmp_path, monkeypatch, catalyst=True)
+    assert out["reported"] is True
+    assert len(btcwatch._load_moves(s)) == 1 and sent == ["Some reason."]
+
+
+def test_gate_can_be_switched_off(tmp_path, monkeypatch):
+    s, out, sent = _run_with(tmp_path, monkeypatch, catalyst=False, require=False)
+    assert out["reported"] is True and sent == ["Some reason."]
