@@ -1,6 +1,6 @@
-"""Home Assistant registries (floors, labels, areas, devices, entity IDs) vs the
-spec in home-assistant-registry.json. See home-assistant-registry.nix for the
-why; this file is the how.
+"""Home Assistant registries (floors, labels, areas, devices, entity IDs) and core
+settings (elevation, units, time zone, ...) vs the spec in home-assistant-registry.json.
+See home-assistant-registry.nix for the why; this file is the how.
 
 Subcommands
   reconcile  converge HA on the spec. Runs after every HA start.
@@ -63,7 +63,15 @@ EVENTS = (
     "label_registry_updated",
     "device_registry_updated",
     "entity_registry_updated",
+    "core_config_updated",
 )
+# HA core settings (Settings -> System -> General) kept in the spec's "core"
+# section. Deliberately NOT latitude, longitude or the home zone radius: this
+# repo is PUBLIC (Forgejo private=false, mirrored to GitHub), so the house's
+# coordinates must never be written into it, and onboarding asks for the
+# location again on a from-scratch rebuild anyway. Nothing else (location_name,
+# URLs) is tracked either.
+CORE_KEYS = ("country", "currency", "elevation", "language", "time_zone", "unit_system")
 ATTRIBUTION = (
     "🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n"
     "https://claude.ai/code/session_01CkdefDG4xoWAE43FccNS1J"
@@ -139,7 +147,17 @@ async def snapshot(ws: Ws) -> Json:
         "devices": await ws.call("config/device_registry/list"),
         "entities": await ws.call("config/entity_registry/list"),
         "entries": await ws.call("config_entries/get"),
+        "config": await ws.call("get_config"),
     }
+
+
+def live_core(cfg: Json) -> Json:
+    """The tracked core keys from get_config. get_config reports the unit
+    system as a dict of units; config/core/update takes its NAME."""
+    out = {k: cfg.get(k) for k in CORE_KEYS if k != "unit_system"}
+    temp = (cfg.get("unit_system") or {}).get("temperature")
+    out["unit_system"] = "us_customary" if temp == "°F" else "metric" if temp == "°C" else None
+    return out
 
 
 def dev_macs(d: Json) -> list[str]:
@@ -219,6 +237,27 @@ async def reconcile(ws: Ws, spec: Json, last: Json, dry: bool, enforce: bool) ->
         nonlocal drifts
         drifts += 1
         log(f"drift (UI wins, left alone): {msg}")
+
+    # ---- core settings (elevation, units, time zone, ...; never the location)
+    cfg = await ws.call("get_config")
+    if spec.get("core") and cfg.get("config_source") == "yaml":
+        # configuration.yaml's `homeassistant:` block would own these, and HA
+        # refuses UI/API edits then. home-assistant.nix keeps it empty on purpose.
+        log("note: HA's core config is YAML-owned; the spec's core section is not applied")
+    elif spec.get("core"):
+        live = live_core(cfg)
+        was = last.get("core", {})
+        upd = {}
+        for k, v in spec["core"].items():
+            act = decide(v, was.get(k), live.get(k), enforce)
+            if act == "apply":
+                upd[k] = v
+            elif act == "drift":
+                drift(f"core {k}: spec {v!r}, HA {live.get(k)!r}")
+        if upd:
+            change(f"update core config: {upd}")
+            if not dry:
+                await ws.call("config/core/update", **upd)
 
     # ---- floors (keyed by floor_id)
     floors = {f["floor_id"]: f for f in await ws.call("config/floor_registry/list")}
@@ -401,6 +440,10 @@ def derive(base: Json, snap: Json) -> tuple[Json, list[str]]:
 
     out: Json = {"floors": {}, "labels": {}, "areas": {}, "devices": {}}
 
+    if "core" in base:
+        live = live_core(snap["config"])
+        out["core"] = {k: (live.get(k) if not empty(live.get(k)) else base["core"].get(k)) for k in CORE_KEYS}
+
     for f in snap["floors"]:
         b = base["floors"].get(f["floor_id"], {})
         lvl = f.get("level") if f.get("level") is not None else b.get("level")
@@ -485,6 +528,10 @@ def derive(base: Json, snap: Json) -> tuple[Json, list[str]]:
 def describe(base: Json, new: Json) -> list[str]:
     """Human-readable change list for the PR body."""
     lines: list[str] = []
+    bc, nc = base.get("core", {}), new.get("core", {})
+    for k in sorted(set(bc) | set(nc)):
+        if bc.get(k) != nc.get(k):
+            lines.append(f"- core **{k}**: `{json.dumps(bc.get(k), ensure_ascii=False)}` → `{json.dumps(nc.get(k), ensure_ascii=False)}`")
     for section in ("floors", "labels", "areas", "devices"):
         noun = section[:-1]
         b, n = base.get(section, {}), new.get(section, {})
@@ -700,7 +747,7 @@ async def run_reconcile(a: argparse.Namespace) -> int:
     last: Json = spec
     if a.state and os.path.exists(a.state):
         last = json.load(open(a.state))
-    for section in ("floors", "labels", "areas", "devices"):
+    for section in ("core", "floors", "labels", "areas", "devices"):
         last.setdefault(section, {})
     token = open(a.token_file).read().strip()
     if not token:

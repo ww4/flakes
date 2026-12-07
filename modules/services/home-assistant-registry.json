@@ -70,6 +70,14 @@
       ]
     }
   },
+  "core": {
+    "country": "US",
+    "currency": "USD",
+    "elevation": 149,
+    "language": "en",
+    "time_zone": "America/New_York",
+    "unit_system": "us_customary"
+  },
   "devices": {
     "master-bedroom-thermometer": {
       "area": "Master Bedroom",

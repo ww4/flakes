@@ -10,7 +10,8 @@
 #
 # Three tiers, so a rebuild knows what to expect:
 #   YAML (Nix)       automations, helpers, dashboards: rebuilt by a deploy
-#   the JSON spec    floors, labels, areas, device names/areas, entity IDs
+#   the JSON spec    floors, labels, areas, device names/areas, entity IDs,
+#                    and core settings (see "core" below)
 #   backup only      long-term statistics, recorder history, integration
 #                    pairings/keys (/var/lib/hass is in the restic critical tier).
 #                    Long-term readings are ALSO scraped into Prometheus.
@@ -40,7 +41,21 @@
 # newline) so the watcher's rewrites are minimal diffs; the build fails if it
 # isn't. Fix with: python3 home-assistant-registry.py fmt <file>.
 #
+# "core" = Settings -> System -> General: country, currency, elevation, language,
+# time_zone, unit_system. Read with get_config, written with config/core/update,
+# watched via the core_config_updated event, same UI-wins three-way merge.
+# This only works because home-assistant.nix forces the `homeassistant:` YAML
+# block EMPTY: with any core key in YAML, HA marks the config YAML-owned and
+# refuses edits (the reconcile then logs a note and skips the section).
+# ⚠️ Deliberately NOT tracked: latitude, longitude and the home zone radius.
+# This repo is PUBLIC (Forgejo private=false, mirrored to GitHub), so the
+# house's coordinates must never be committed; and onboarding asks for the
+# location again on a from-scratch rebuild, so nothing is lost. (location_name
+# and the internal/external URLs aren't tracked either.)
+#
 # Provenance for the values in the JSON (JSON has no comments):
+#   core     seeded 2026-12-07 from HA's live values, right after Chris set
+#            the elevation in the UI.
 #   floors   ground_level = "the basement", the walk-out level, garage too;
 #            main_floor = upstairs.
 #   labels   Turbro zone / Costway zone: the rooms each mini split is meant to carry.
