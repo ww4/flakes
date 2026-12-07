@@ -127,12 +127,24 @@ ffmpeg -hide_banner -nostats -loglevel warning -y -progress "$tmp/progress" \
   -map '[anout]' -t "$VHS_MAX_SECS" -f null - \
   < "$ffin" 2> "$base.capture.log" &
 ff=$!
-trap 'kill -INT $ff 2>/dev/null' INT TERM
+# ffmpeg shares this process group, so Ctrl+C in the window (or `timeout`)
+# already delivers SIGINT to it. Forwarding it as well makes TWO signals, and on
+# the second ffmpeg abandons the file without writing its trailer (seen on marcus
+# 2026-12-07). So INT is only noted here; the script keeps going and still writes
+# the summary. TERM aimed at the script alone is forwarded once.
+stopped_by_signal=""
+# From here on it is bookkeeping around a running recorder. Ctrl+C also kills
+# whatever short command is in flight (sleep, awk), and errexit would turn that
+# into the script quitting before it writes the summary — so check explicitly.
+set +e
+trap 'stopped_by_signal=1' INT
+trap 'stopped_by_signal=1; kill -INT "$ff" 2>/dev/null' TERM
 
 # --- watcher: end of tape / stall ----------------------------------------------
 reason=""; content_end=""
 while kill -0 "$ff" 2>/dev/null; do
   sleep 5
+  [ -z "$stopped_by_signal" ] || break   # already stopping; never send a second signal
   el=$(( $(date +%s) - start )); printf "\r  recording: %dh%02dm%02ds  " $((el/3600)) $((el%3600/60)) $((el%60))
   [ -s "$base.stats" ] || { [ $(( $(date +%s) - start )) -gt "$VHS_STALL_SECS" ] && { reason="no frames from the stick"; kill -INT "$ff"; }; continue; }
   # Flat frame = every plane's high/low spread is tiny (blue or black VCR background).
@@ -155,7 +167,12 @@ while kill -0 "$ff" 2>/dev/null; do
     kill -INT "$ff"; break
   fi
 done
-rc=0; wait "$ff" || rc=$?
+rc=0
+while :; do
+  # A trapped signal makes `wait` return early while ffmpeg is still finishing.
+  if wait "$ff"; then rc=0; else rc=$?; fi
+  kill -0 "$ff" 2>/dev/null || break
+done
 if [ -n "$ffplay_pid" ]; then kill "$ffplay_pid" 2>/dev/null || true; fi
 dup=$(grep -o 'dup_frames=[0-9]*' "$tmp/progress" 2>/dev/null | tail -1 | cut -d= -f2 || true)
 drop=$(grep -o 'drop_frames=[0-9]*' "$tmp/progress" 2>/dev/null | tail -1 | cut -d= -f2 || true)
@@ -165,7 +182,7 @@ rm -rf "$tmp"
 # ffmpeg exits 255 when stopped with SIGINT (our normal stop); the file is still finalized.
 [ -s "$base.mkv" ] || die "no file was written — see $base.capture.log"
 dur=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$base.mkv" | cut -d. -f1)
-dur=${dur:-0}
+case "$dur" in ""|*[!0-9]*) dur=0 ;; esac   # N/A if the file was not finalized
 size=$(du -h "$base.mkv" | cut -f1)
 cat > "$base.json" <<EOF
 {"tape": "$name", "file": "$name.mkv", "duration_s": $dur, "content_end_s": ${content_end:-null},
