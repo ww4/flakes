@@ -1,5 +1,5 @@
 # VHS tape capture on marcus — Home-Manager side (chris). marcus sits on top of
-# the Samsung DVD-V2000 deck with the Elgato Video Capture stick (em28xx) in a
+# the Samsung DVD-V2000 deck with the Elgato Video Capture V2 stick (cx231xx) in a
 # USB port. Click "Capture VHS tape" in the launcher (or Super+Shift+R): a kitty
 # window asks for the tape name, a preview window opens, and the recording stops
 # by itself at end of tape. Files land in /srv/vhs-capture (see configuration.nix
