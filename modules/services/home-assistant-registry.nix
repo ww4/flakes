@@ -92,7 +92,7 @@
 let
   python = pkgs.python3.withPackages (p: [ p.aiohttp ]);
   script = ./home-assistant-registry.py;
-  haPort = toString config.services.home-assistant.config.http.server_port;
+  haPort = toString config.homelab.home-assistant.port;
   forgePort = toString config.services.forgejo.settings.server.HTTP_PORT;
 
   # The spec, refusing to build unless it is in canonical form.

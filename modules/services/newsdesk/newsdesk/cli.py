@@ -260,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("serve", help="run the grading endpoint (loopback only)")
     p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, default=8123)
+    p.add_argument("--port", type=int, default=8131)
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("tune", help="apply source tuning, propose term changes")

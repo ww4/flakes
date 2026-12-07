@@ -786,7 +786,7 @@ def main() -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--spec", required=True, help="the deployed spec JSON")
     common.add_argument("--token-file", required=True)
-    common.add_argument("--url", default="ws://127.0.0.1:8124/api/websocket")
+    common.add_argument("--url", default="ws://127.0.0.1:8123/api/websocket")
 
     r = sub.add_parser("reconcile", parents=[common])
     r.add_argument("--wait", type=float, default=600)
