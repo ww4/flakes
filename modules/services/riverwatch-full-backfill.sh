@@ -10,6 +10,11 @@
 #
 # Then creates Prometheus TSDB blocks via promtool and installs them into
 # /var/lib/prometheus2/data. Wipes the data dir first for a clean state.
+#
+# ⚠️ Since 2026-12-07 that data dir ALSO holds Home Assistant's sensor and
+# energy history, which cannot be re-fetched. The wipe below destroys it.
+# Before running this, take a restic snapshot (the dir is in the critical tier,
+# modules/homelab-values.nix) or rework this to import blocks without wiping.
 set -uo pipefail   # don't -e — one failed USGS chunk shouldn't abort everything
 
 OM_DIR=/tmp/rw
