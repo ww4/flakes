@@ -41,8 +41,8 @@
 # newline) so the watcher's rewrites are minimal diffs; the build fails if it
 # isn't. Fix with: python3 home-assistant-registry.py fmt <file>.
 #
-# "core" = Settings -> System -> General: country, currency, elevation, language,
-# time_zone, unit_system. Read with get_config, written with config/core/update,
+# "core" = Settings -> System -> General: country, currency, elevation,
+# external_url, language, time_zone, unit_system. Read with get_config, written with config/core/update,
 # watched via the core_config_updated event, same UI-wins three-way merge.
 # This only works because home-assistant.nix forces the `homeassistant:` YAML
 # block EMPTY: with any core key in YAML, HA marks the config YAML-owned and
@@ -51,11 +51,13 @@
 # This repo is PUBLIC (Forgejo private=false, mirrored to GitHub), so the
 # house's coordinates must never be committed; and onboarding asks for the
 # location again on a from-scratch rebuild, so nothing is lost. (location_name
-# and the internal/external URLs aren't tracked either.)
+# and internal_url aren't tracked either: unset, HA finds its own LAN address,
+# and a fixed one would put the house's LAN IP in a public repo.)
 #
 # Provenance for the values in the JSON (JSON has no comments):
 #   core     seeded 2026-12-07 from HA's live values, right after Chris set
-#            the elevation in the UI.
+#            the elevation in the UI. external_url added with the
+#            ha.rosemaryacres.com vhost (same day), not from the UI.
 #   floors   ground_level = "the basement", the walk-out level, garage too;
 #            main_floor = upstairs.
 #   labels   Turbro zone / Costway zone: the rooms each mini split is meant to carry.

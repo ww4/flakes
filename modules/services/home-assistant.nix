@@ -26,9 +26,19 @@
 # dp logger). Tuya units allow few local sessions, so a second owner would
 # fight the first. Moving it under HA is its own later PR.
 #
-# Exposure: no public hostname, no nginx vhost, no DNS record yet. Chris names
-# services; until he does, HA is reachable directly on the LAN and tailnet at
-# http://<gromit>:8123, the same way Jellyfin's 8096 is (networking.nix).
+# Exposure: https://ha.rosemaryacres.com (Chris named it 2026-12-07), the
+# house proxy vhost like every other service: TLS by ACME DNS-01, tailnet + LAN
+# only through the global nginx source-gate (homelab-modules nginx-access).
+# NOT behind Authelia/forward-auth: HA has its own login, and the companion
+# app, long-lived tokens and the websocket API all break behind forward-auth.
+# Direct http://<gromit>:8123 on the LAN and tailnet stays open too (the
+# Jellyfin 8096 pattern, networking.nix): it is the way in if nginx or the
+# cert is broken, and what the local consumers (Prometheus, the registry
+# units) use.
+#
+# Behind the proxy HA must trust it (use_x_forwarded_for + trusted_proxies),
+# or it answers every proxied request 400. Those live in .storage/http now,
+# not YAML; the preStart below keeps them set (see hassHttpStore).
 #
 # Port: HA's standard 8123, set NOWHERE in HA's config. Since HA 2026.11 the
 # web server (`http:`) is configured in the UI (Settings > System > Network)
@@ -73,33 +83,66 @@ let
   port = 8123;
   hassDir = config.services.home-assistant.configDir;
 
-  # One-time move of the port HA already stored. HA 2026.11 migrated our old
-  # `http: server_port: 8124` into .storage/http on 2026-12-07 and ignores
-  # YAML from then on, so dropping the YAML alone would leave HA on 8124.
-  # Edit the store before HA starts rather than going through the UI/API: an
-  # API change is a 5-minute "pending" trial that auto-reverts unless someone
-  # confirms it in the browser, which cannot be deterministic.
-  # Rewrites only a stable or pending server_port of exactly 8124; everything
-  # else in the file is left as it is. No store (fresh install) or any other
-  # port: no-op, so a port Chris later picks in the UI is never overridden.
-  # Atomic (temp file + rename in the same directory), mode 0600 like HA's own
-  # private store; runs as hass, so ownership is unchanged. Safe to delete
-  # once deployed and confirmed on 8123.
-  migrateHttpPort = pkgs.writeShellScript "hass-http-port-8124-to-8123" ''
+  # HA's web-server settings live in .storage/http since 2026.11 (store v3:
+  # {stable, pending, yaml_migration_done}; components/http/config.py). Edit
+  # that file before HA starts rather than going through the UI/API: an API
+  # change is a 5-minute "pending" trial that auto-reverts unless someone
+  # confirms it in the browser, which cannot be deterministic. Runs as hass,
+  # so ownership is unchanged; atomic (temp file + rename in the same
+  # directory), mode 0600 like HA's own private store; the file is only
+  # rewritten when its CONTENT would change (compared as data, not bytes).
+  #
+  # 1. Port: one-time move of the 8124 HA stored on 2026-12-07 to 8123. Only a
+  #    stable or pending server_port of exactly 8124; any other port is left,
+  #    so a port Chris later picks in the UI is never overridden.
+  # 2. Proxy trust for the ha.rosemaryacres.com vhost: use_x_forwarded_for
+  #    true, and 127.0.0.1/32 + ::1/128 ADDED to trusted_proxies (any others
+  #    already there are kept). Stored in HA's normalised form (what its
+  #    schema's ip_network() writes), because a stored config is NOT re-run
+  #    through the schema on load. Applied to stable and, if one is staged, to
+  #    pending (a pending config is what the next start tries).
+  # 3. Fresh install (no file): seed a VERSION 1 store holding only the two
+  #    proxy keys. HA migrates a v1 store through its own schema (the
+  #    v1->v2->v3 path in _HTTPStore._async_migrate_func): every other key gets
+  #    HA's own default (port 8123 included) and the metadata is added by HA,
+  #    so nothing here hand-writes HA's internal format. Writing a v3 store
+  #    instead would mean copying every default (ssl_profile enum names,
+  #    login threshold, CORS) and breaking when HA changes one.
+  hassHttpStore = pkgs.writeShellScript "hass-http-store" ''
     set -euo pipefail
     f="''${1:-${hassDir}/.storage/http}"
-    [ -f "$f" ] || exit 0
     jq=${lib.getExe pkgs.jq}
-    if "$jq" -e '.data.stable.server_port == 8124 or (.data.pending // {}).server_port == 8124' "$f" >/dev/null; then
+    if [ ! -f "$f" ]; then
+      d=$(dirname "$f")
+      [ -d "$d" ] || exit 0  # no .storage at all: HA has never run; it creates it
       tmp=$(mktemp "$f.XXXXXX")
-      "$jq" '
-        if .data.stable.server_port == 8124 then .data.stable.server_port = 8123 else . end
-        | if (.data.pending // {}).server_port == 8124 then .data.pending.server_port = 8123 else . end
-      ' "$f" > "$tmp"
+      "$jq" -n '{version: 1, minor_version: 1, key: "http",
+                 data: {use_x_forwarded_for: true, trusted_proxies: ["127.0.0.1/32", "::1/128"]}}' > "$tmp"
       chmod 0600 "$tmp"
       mv -f "$tmp" "$f"
-      echo "hass-http-port: stored server_port 8124 -> 8123"
+      echo "hass-http-store: seeded proxy trust (v1 store; HA migrates it)"
+      exit 0
     fi
+    tmp=$(mktemp "$f.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    "$jq" '
+      def proxy: .use_x_forwarded_for = true
+        | .trusted_proxies = ((.trusted_proxies // []) + (["127.0.0.1/32", "::1/128"] - (.trusted_proxies // [])));
+      def port: if .server_port == 8124 then .server_port = 8123 else . end;
+      if (.version // 0) >= 2 then
+        .data.stable |= (port | proxy)
+        | if .data.pending != null then .data.pending |= (port | proxy) else . end
+      else
+        .data |= (port | proxy)
+      end
+    ' "$f" > "$tmp"
+    # Compare as data, not bytes: HA writes its own JSON layout, so a byte
+    # compare would rewrite (and log) on every start.
+    if [ "$("$jq" -cS . "$f")" = "$("$jq" -cS . "$tmp")" ]; then exit 0; fi
+    chmod 0600 "$tmp"
+    mv -f "$tmp" "$f"
+    trap - EXIT
+    echo "hass-http-store: updated stored http config (port 8124->8123 and/or proxy trust)"
   '';
 in
 {
@@ -162,7 +205,7 @@ in
     };
 
     systemd.services.home-assistant.preStart = lib.mkBefore ''
-      ${migrateHttpPort}
+      ${hassHttpStore}
     '';
 
     systemd.tmpfiles.rules = [
@@ -184,6 +227,20 @@ in
     # openFirewall in modules/desktop.nix.
     networking.firewall.interfaces."enp3s0".allowedTCPPorts = [ port ];
     networking.firewall.interfaces."tailscale0".allowedTCPPorts = [ port ];
+
+    # https://ha.rosemaryacres.com, see "Exposure" in the header. The shared
+    # house vhost (websockets on: the frontend lives on /api/websocket).
+    # Buffering off so the event stream and long-polls flow; long read
+    # timeout so an idle websocket is not cut at nginx's 60 s default.
+    services.nginx.virtualHosts."ha.rosemaryacres.com" =
+      import ../lib/proxy-vhost.nix {
+        inherit port;
+        extraConfig = ''
+          proxy_buffering off;
+          proxy_read_timeout 1h;
+          proxy_send_timeout 1h;
+        '';
+      };
 
     services.prometheus.scrapeConfigs = [{
       job_name = "home-assistant";

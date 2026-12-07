@@ -944,6 +944,12 @@ let
             href: https://market.rosemaryacres.com
             icon: mdi-store-search-outline-#a5d6a7
             # Link-only: a static page market-agent rewrites after each run.
+        - Home Assistant:
+            description: The house — temperatures, power, HVAC
+            href: https://ha.rosemaryacres.com
+            icon: home-assistant.png
+            # Link-only for now: Homepage's homeassistant widget needs a
+            # long-lived HA token in homepage's env, a separate credential.
 
     # Bitcoin / Lightning. mempool has a native Homepage widget (fee + block
     # stats, no key). Alby Hub has no widget, so it's an href tile. bitcoind and
