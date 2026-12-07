@@ -59,17 +59,17 @@ let
     };
 
     areas = {
-      # icons: Living Room, Kitchen, Master Bedroom, Basement and Garage are
+      # icons: Living Room, Kitchen, Master Bedroom, Mudroom, Basement and Garage are
       # Chris's own picks from the UI; the rest were set at his request.
       "Living Room" = { floor = "main_floor"; icon = "mdi:sofa"; labels = [ "Turbro zone" ]; };
       "Kids' Bedroom" = { floor = "main_floor"; icon = "mdi:bunk-bed"; labels = [ "Turbro zone" ]; };
       "Playroom" = { floor = "main_floor"; icon = "mdi:teddy-bear"; labels = [ "Turbro zone" ]; };
       "Master Bedroom" = { floor = "main_floor"; icon = "mdi:bed"; labels = [ "Costway zone" ]; };
       "Bathroom" = { floor = "main_floor"; icon = "mdi:shower"; labels = [ "Costway zone" ]; };
-      "Kitchen" = { floor = "main_floor"; icon = "mdi:stove"; labels = [ "Costway zone" ]; };
+      "Kitchen" = { floor = "main_floor"; icon = "mdi:kettle"; labels = [ "Costway zone" ]; };
       "Dining Room" = { floor = "main_floor"; icon = "mdi:silverware-fork-knife"; labels = [ "Costway zone" ]; };
       "Laundry" = { floor = "main_floor"; icon = "mdi:washing-machine"; };
-      "Mudroom" = { floor = "main_floor"; icon = "mdi:coat-rack"; };
+      "Mudroom" = { floor = "main_floor"; icon = "mdi:archive"; };
       "Basement" = { floor = "ground_level"; icon = "mdi:home-floor-b"; };
       "Garage" = { floor = "ground_level"; icon = "mdi:garage"; };
       "Outdoors" = { floor = null; icon = "mdi:pine-tree"; };
