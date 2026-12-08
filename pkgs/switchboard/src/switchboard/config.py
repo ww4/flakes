@@ -253,6 +253,20 @@ class Settings(BaseSettings):
     def calls_dir(self) -> Path:
         return self.state_dir / "calls"
 
+    # --- house alerts (alerts.py): HA -> notify -> ring every target in order ---
+    # PJSIP channels rung in order each escalation round. services.switchboard.alerts.targets.
+    alert_targets: list[str] = Field(default_factory=lambda: ["PJSIP/101"])
+    # Gap between phones within a round, and the grace after the last call of
+    # the last round for a 1 to come back before declaring "nobody acknowledged".
+    alert_ring_gap_s: float = 90.0
+    alert_tick_s: float = 15.0
+    # Log calls and ntfy pushes instead of placing/sending them (testing).
+    alerts_dry_run: bool = False
+
+    @property
+    def alerts_dir(self) -> Path:
+        return self.state_dir / "alerts"
+
     # --- outbound: call files (Asterisk spool) ---
     asterisk_outgoing: Path = Path("/var/spool/asterisk/outgoing")
     # Channel to ring for "call me back" / escalations. PJSIP/<extension>.
