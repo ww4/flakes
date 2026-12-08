@@ -269,6 +269,10 @@ class Settings(BaseSettings):
 
     # --- outbound: call files (Asterisk spool) ---
     asterisk_outgoing: Path = Path("/var/spool/asterisk/outgoing")
+    # Call files are written here and copied into the spool by a path unit
+    # running as asterisk, so Asterisk owns them (outbound.spool). None, or a
+    # directory that doesn't exist, = write straight into the spool.
+    asterisk_staging: Path | None = Path("/var/spool/asterisk/switchboard-staging")
 
     @property
     def asterisk_outgoing_done(self) -> Path:

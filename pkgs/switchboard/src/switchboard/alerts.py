@@ -292,6 +292,15 @@ async def _acknowledge(settings: Settings, aid: str, by: str, now: float | None 
         return None
     if not a.acked_at:
         a.acked_at, a.acked_by, a.next_at = now, by, None
+        # Drop Asterisk's remaining retries of any call still queued: after
+        # the 1 is pressed, nothing may ring again.
+        for rec in a.calls:
+            if rec.get("file") and not rec.get("outcome"):
+                try:
+                    if outbound.cancel(settings, rec["file"]):
+                        log.info("alerts: %s: withdrew queued call file %s", aid, rec["file"])
+                except OSError as exc:
+                    log.error("alerts: %s: could not withdraw %s: %s", aid, rec["file"], exc)
         save(settings, a)
         log.info("alerts: %s ACKNOWLEDGED by %s after %d call(s)", aid, by, len(a.calls))
         if a.calls:   # somebody was being called: tell the phone too

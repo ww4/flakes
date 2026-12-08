@@ -254,7 +254,7 @@ class SpoolRig(Rig):
     plays Asterisk by archiving it into outgoing_done with a Status line."""
 
     def __init__(self, tmp: Path, **kw) -> None:
-        super().__init__(tmp, asterisk_outgoing=tmp / "spool" / "outgoing", **kw)
+        super().__init__(tmp, asterisk_outgoing=tmp / "spool" / "outgoing", asterisk_staging=None, **kw)
         self.s.asterisk_outgoing_done.mkdir(parents=True)
         self.files: list[Path] = []
 
@@ -329,3 +329,28 @@ def test_alert_call_files_are_archived() -> None:
     from switchboard import outbound
     assert "Archive: yes" in outbound.call_file("PJSIP/101", Path("/x"), alert_id="freezer")
     assert "Archive" not in outbound.call_file("PJSIP/101", Path("/x"))
+
+
+def test_spool_stages_for_asterisk_and_returns_the_spool_path(tmp_path: Path) -> None:
+    from switchboard import outbound
+    s = Settings(state_dir=tmp_path, asterisk_outgoing=tmp_path / "outgoing",
+                 asterisk_staging=tmp_path / "staging")
+    s.asterisk_outgoing.mkdir()
+    s.asterisk_staging.mkdir()
+    p = outbound.spool(s, "Channel: PJSIP/101\n")
+    assert p.parent == s.asterisk_outgoing and not p.exists()          # Asterisk's copy, made later
+    assert (s.asterisk_staging / p.name).read_text() == "Channel: PJSIP/101\n"
+    assert not list(s.asterisk_outgoing.iterdir())
+    # no staging dir: straight into the spool, as before
+    s2 = Settings(state_dir=tmp_path, asterisk_outgoing=tmp_path / "outgoing", asterisk_staging=None)
+    assert outbound.spool(s2, "x").exists()
+
+
+def test_ack_withdraws_the_queued_call_file(tmp_path: Path) -> None:
+    r = SpoolRig(tmp_path)
+    r.s.asterisk_outgoing.mkdir(parents=True)
+    r.raise_(NOON, escalate_after_min=0, max_calls=1)
+    r.tick(NOON)
+    r.files[0].write_text("Channel: PJSIP/101\n")                      # Asterisk still holds it (retries pending)
+    asyncio.run(alerts.acknowledge(r.s, "freezer", "phone (pressed 1)", NOON + 17))
+    assert not r.files[0].exists()

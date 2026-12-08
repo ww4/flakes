@@ -216,6 +216,9 @@ in
       # their final Status line; alerts.py reads it to learn whether the call
       # got through. World-readable so the hook can read it; swept after 30d.
       "d /var/spool/asterisk/outgoing_done 0755 asterisk asterisk 30d"
+      # Call files are written here (group asterisk) and copied into the spool
+      # by switchboard-spool below, so Asterisk owns them. See outbound.spool.
+      "d /var/spool/asterisk/switchboard-staging 2770 asterisk asterisk -"
       # House-alert state (alerts.py): one JSON per alert + the ntfy outbox. 90d
       # sweeps long-cleared records; an alert is rewritten on every state change.
       "d ${stateDir}/alerts   0750 claude claude 90d"
@@ -238,6 +241,42 @@ in
         RestartSec = 3;
         UMask = "0022";
       };
+    };
+
+    # Hand staged call files to Asterisk AS asterisk. Asterisk schedules a
+    # call's retries by setting the file's mtime, which only the owner may do;
+    # on files the switchboard (claude) created it failed with "Unable to set
+    # utime ... Operation not permitted", took the call as due again at once,
+    # placed it twice in parallel and retried after the alert was acknowledged
+    # (2026-12-07 live test). `install` makes a NEW file, owned by asterisk;
+    # it is written in asterisk's tmp dir and renamed in, so the spool never
+    # sees a half-written file.
+    systemd.paths.switchboard-spool = {
+      description = "Hand switchboard call files to Asterisk";
+      wantedBy = [ "paths.target" ];
+      pathConfig.DirectoryNotEmpty = "/var/spool/asterisk/switchboard-staging";
+    };
+    systemd.services.switchboard-spool = {
+      description = "Copy staged switchboard call files into the Asterisk spool, owned by asterisk";
+      serviceConfig = {
+        Type = "oneshot";
+        User = "asterisk";
+        Group = "asterisk";
+      };
+      path = [ pkgs.coreutils ];
+      script = ''
+        shopt -s nullglob
+        for f in /var/spool/asterisk/switchboard-staging/switchboard-*.call; do
+          n=''${f##*/}
+          install -m 0660 "$f" "/var/spool/asterisk/tmp/$n"
+          mv "/var/spool/asterisk/tmp/$n" "/var/spool/asterisk/outgoing/$n"
+          rm -f "$f"
+          echo "queued $n"
+        done
+        # Leftover temp files (a writer that died mid-write) would keep the
+        # path unit re-triggering; clear any older than a minute.
+        find /var/spool/asterisk/switchboard-staging -maxdepth 1 -name '.call-*' -mmin +1 -delete
+      '';
     };
 
     # Standing questions: every 15 min check the watched sources' fingerprints
