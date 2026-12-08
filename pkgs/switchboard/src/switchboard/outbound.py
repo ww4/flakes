@@ -25,7 +25,10 @@ log = logging.getLogger(__name__)
 def call_file(channel: str, prompt: Path, *, retries: int = 2, wait_s: int = 30, alert_id: str = "") -> str:
     """Contents of a call file that rings `channel` and plays `prompt`
     (a path WITHOUT extension, as Asterisk's Playback wants it). With an
-    alert_id the announce context offers "press 1 to acknowledge"."""
+    alert_id the announce context offers "press 1 to acknowledge", and the
+    file is archived: Asterisk moves it to outgoing_done with a final
+    "Status: Completed|Failed|Expired" line, which is how alerts.py learns
+    whether the phone actually rang and was answered."""
     return (
         f"Channel: {channel}\n"
         f"MaxRetries: {retries}\n"
@@ -36,6 +39,7 @@ def call_file(channel: str, prompt: Path, *, retries: int = 2, wait_s: int = 30,
         f"Priority: 1\n"
         f"Setvar: MESSAGE={prompt}\n"
         f"Setvar: ALERTID={alert_id}\n"
+        + ("Archive: yes\n" if alert_id else "")
     )
 
 

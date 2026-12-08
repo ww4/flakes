@@ -28,6 +28,15 @@ State: one JSON file per alert in <state>/alerts, plus <state>/alerts/outbox.jso
 (notifications not yet delivered: deferred by quiet hours, or ntfy was down).
 Every call is recorded in the alert BEFORE its call file is spooled, so a crash
 can skip a call but never repeat one; a failed spool is logged and pushed.
+
+Spooling is not ringing. Alert call files are archived by Asterisk with their
+outcome (outbound.call_file), and every tick reads it back: a call that never
+got through (phone app asleep, Tailscale off, no answer after the retries)
+gets the same wake-level "Alert call FAILED" push as a failed spool. And the
+"nobody acknowledged" verdict waits for the last round's calls to END, plus
+ring_gap for the 1: Asterisk's own retries can put the real ring minutes after
+the spool (2026-12-07 test: spooled 21:52:02, failed, rang on the 21:53 retry;
+the old spool-based clock said "nobody acknowledged" 24 s into that call).
 """
 
 from __future__ import annotations
@@ -74,7 +83,7 @@ class Alert:
     round_target: int = 0              # next target index in the current round
     next_at: float | None = None       # when the escalation clock next acts; None = done
     exhausted: bool = False
-    calls: list = field(default_factory=list)   # [{at, target, round, ok, error}]
+    calls: list = field(default_factory=list)   # [{at, target, round, ok, error, file, outcome, ended_at}]
 
     @property
     def active(self) -> bool:
@@ -327,6 +336,70 @@ def spoken(a: Alert, more_rounds: bool) -> str:
 
 CallFn = Callable[..., Awaitable[object]]
 
+# How long a spooled alert call can take before its outcome must be known:
+# outbound.call_file's defaults are 2 retries, 60 s apart, 30 s of ringing
+# each = 3 x 30 + 2 x 60 = 210 s, plus slack. Past this with no archived file
+# the outcome is "unknown" (logged) and the clock carries on as before.
+CALL_WINDOW_S = 300.0
+
+_STATUS = {"Completed": "answered", "Failed": "failed", "Expired": "failed"}
+
+
+def _read_outcome(settings: Settings, name: str) -> tuple[str, float] | None:
+    """(outcome, ended_at) from Asterisk's archived call file, or None while
+    the call is still in progress. Asterisk appends the Status line last."""
+    p = settings.asterisk_outgoing_done / name
+    try:
+        text, ended = p.read_text(errors="replace"), p.stat().st_mtime
+    except OSError:
+        return None
+    status = ""
+    for line in text.splitlines():
+        if line.startswith("Status:"):
+            status = line.split(":", 1)[1].strip()
+    if not status:
+        return None                     # caught mid-write; next tick
+    return _STATUS.get(status, "failed"), ended
+
+
+def _resolve_outcomes(settings: Settings, a: Alert, now: float) -> list[str]:
+    """Fill in the outcome of every spooled call that has finished."""
+    out = []
+    for rec in a.calls:
+        if not rec.get("file") or rec.get("outcome"):
+            continue
+        got = _read_outcome(settings, rec["file"])
+        if got is None:
+            if now - rec["at"] > CALL_WINDOW_S:
+                rec["outcome"] = "unknown"
+                log.warning("alerts: %s: no outcome for the call to %s after %.0f s (%s not archived?)",
+                            a.id, rec["target"], now - rec["at"], rec["file"])
+            continue
+        rec["outcome"], rec["ended_at"] = got
+        if rec["outcome"] == "answered":
+            out.append(f"{a.id}: {rec['target']} answered")
+            continue
+        out.append(f"{a.id}: CALL DID NOT GET THROUGH to {rec['target']}")
+        if not a.acked_at:
+            queue_notification(settings, f"Alert call FAILED: {a.title}",
+                               f"Rang {rec['target']} but the call did not get through after its retries "
+                               "(phone app asleep or offline, or not answered).", "wake", now)
+    return out
+
+
+def _round_settled_at(a: Alert) -> float | None:
+    """When the current round's calls ended (the latest of them), or None if
+    one is still in progress. Calls with no file (dry run, tests, failed
+    spool) count as ended when placed."""
+    ends = []
+    for rec in a.calls:
+        if rec.get("round") != a.rounds:
+            continue
+        if rec.get("file") and not rec.get("outcome"):
+            return None
+        ends.append(rec.get("ended_at") or rec["at"])
+    return max(ends) if ends else 0.0
+
 
 async def _place_call(settings: Settings, text: str, channel: str, alert_id: str) -> object:
     if settings.alerts_dry_run:
@@ -347,12 +420,18 @@ async def _tick(settings: Settings, now: float | None = None, *, call: CallFn = 
     targets = settings.alert_targets
     out: list[str] = []
     for a in all_alerts(settings):
+        if a.active and not a.acked_at and any(r.get("file") and not r.get("outcome") for r in a.calls):
+            out += _resolve_outcomes(settings, a, now)
+            save(settings, a)
         if not a.active or a.acked_at or a.next_at is None or now < a.next_at:
             continue
         if not _calls_allowed(settings, a, now):
             continue   # a warn alert overnight waits for 07:00; its clock resumes then
         if a.round_target >= len(targets):          # no round in progress: start one, or stop
             if a.rounds >= a.max_calls or not targets:
+                settled = _round_settled_at(a)
+                if settled is None or now < settled + settings.alert_ring_gap_s:
+                    continue          # a call is still ringing/playing, or the grace for its 1 runs
                 a.next_at, a.exhausted = None, True
                 save(settings, a)
                 queue_notification(settings, f"Nobody acknowledged: {a.title}",
@@ -378,8 +457,10 @@ async def _tick(settings: Settings, now: float | None = None, *, call: CallFn = 
         a.calls.append(rec)
         save(settings, a)                            # recorded BEFORE spooling: never call twice
         try:
-            await call(settings, spoken(a, more_rounds or more_in_round), target, a.id)
+            spooled = await call(settings, spoken(a, more_rounds or more_in_round), target, a.id)
             rec["ok"] = True
+            if isinstance(spooled, Path):
+                rec["file"], rec["outcome"] = spooled.name, None
             out.append(f"{a.id}: called {target} (round {a.rounds}/{a.max_calls})")
         except Exception as exc:   # noqa: BLE001 -- a dead spool must be LOUD, not fatal
             rec["ok"], rec["error"] = False, str(exc)[:300]

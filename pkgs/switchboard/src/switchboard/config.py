@@ -269,6 +269,12 @@ class Settings(BaseSettings):
 
     # --- outbound: call files (Asterisk spool) ---
     asterisk_outgoing: Path = Path("/var/spool/asterisk/outgoing")
+
+    @property
+    def asterisk_outgoing_done(self) -> Path:
+        """Where Asterisk moves a call file with "Archive: yes" once the call
+        attempt is over, with its final Status line appended."""
+        return self.asterisk_outgoing.parent / "outgoing_done"
     # Channel to ring for "call me back" / escalations. PJSIP/<extension>.
     callback_channel: str = "PJSIP/101"
 

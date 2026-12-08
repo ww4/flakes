@@ -212,6 +212,10 @@ in
       "d ${stateDir}/answers  0755 claude asterisk -"
       "d ${stateDir}/notes    0750 claude asterisk 30d"   # note recordings, for recovering a mis-heard word
       "d ${stateDir}/calls    0755 claude asterisk 90d"   # escalation call records (called / acknowledged)
+      # Asterisk archives house-alert call files here ("Archive: yes") with
+      # their final Status line; alerts.py reads it to learn whether the call
+      # got through. World-readable so the hook can read it; swept after 30d.
+      "d /var/spool/asterisk/outgoing_done 0755 asterisk asterisk 30d"
       # House-alert state (alerts.py): one JSON per alert + the ntfy outbox. 90d
       # sweeps long-cleared records; an alert is rewritten on every state change.
       "d ${stateDir}/alerts   0750 claude claude 90d"
