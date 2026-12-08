@@ -725,7 +725,11 @@ async def watch(a: argparse.Namespace) -> int:
                             last_event = time.monotonic()
                         continue
                     try:
-                        m = await raw.receive(timeout=max(1.0, due))
+                        # An outer deadline, NOT receive(timeout=...): aiohttp
+                        # restarts that timeout every time a heartbeat PONG
+                        # arrives (every 30 s), so a debounce longer than the
+                        # heartbeat never ran out and no check ever ran.
+                        m = await asyncio.wait_for(raw.receive(), timeout=max(1.0, due))
                     except asyncio.TimeoutError:
                         continue
                     if m.type != aiohttp.WSMsgType.TEXT:
