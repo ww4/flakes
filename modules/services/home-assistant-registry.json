@@ -80,10 +80,34 @@
     "unit_system": "us_customary"
   },
   "devices": {
+    "basement-thermometer": {
+      "area": "Basement",
+      "entityPrefix": "basement_thermometer",
+      "mac": "C8:0B:86:06:5D:19",
+      "name": "Thermometer"
+    },
+    "living-room-thermometer": {
+      "area": "Living Room",
+      "entityPrefix": "living_room_thermometer",
+      "mac": "D3:21:C5:06:1A:65",
+      "name": "Thermometer"
+    },
     "master-bedroom-thermometer": {
       "area": "Master Bedroom",
       "entityPrefix": "master_bedroom_thermometer",
       "mac": "D0:C8:45:06:35:47",
+      "name": "Thermometer"
+    },
+    "outdoors-thermometer": {
+      "area": "Outdoors",
+      "entityPrefix": "outdoors_thermometer",
+      "mac": "C8:0B:85:46:29:50",
+      "name": "Thermometer"
+    },
+    "playroom-thermometer": {
+      "area": "Playroom",
+      "entityPrefix": "playroom_thermometer",
+      "mac": "C8:0B:86:06:77:44",
       "name": "Thermometer"
     }
   },
