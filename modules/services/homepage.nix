@@ -944,6 +944,11 @@ let
             href: https://market.rosemaryacres.com
             icon: mdi-store-search-outline-#a5d6a7
             # Link-only: a static page market-agent rewrites after each run.
+        - OpenFumes:
+            description: Gas prices along a route (private test copy)
+            href: https://openfumes.rosemaryacres.com
+            icon: mdi-gas-station-#90caf9
+            # Link-only: ours, see openfumes.nix.
         - Home Assistant:
             description: The house — temperatures, power, HVAC
             href: https://ha.rosemaryacres.com
