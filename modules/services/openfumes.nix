@@ -66,6 +66,10 @@ in
     };
   };
 
+  # strfry starts its write policy with `sh`, looked up on PATH, which a NixOS
+  # unit does not have. Without it every event is refused as an internal error.
+  systemd.services.strfry.path = [ pkgs.bash ];
+
   # --- scorer -------------------------------------------------------------
   systemd.services.openfumes-scorer = {
     description = "OpenFumes — scores price reports and serves the API";
