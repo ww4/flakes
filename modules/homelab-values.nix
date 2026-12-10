@@ -698,6 +698,26 @@
       # integration live in .storage here, plus the 10-day SQLite recorder.
       # Small; losing it means redoing every device pairing.
       "/var/lib/hass"
+      # Prometheus TSDB (2026-12-07). Until HA it held only re-fetchable data
+      # (riverwatch backfills from USGS), so it was never backed up. Now it is
+      # the RECORD for the house: HA's sensor and energy history is scraped here
+      # (110-year retention) and exists nowhere else. 2.03 GB of blocks + 13 MB
+      # WAL when added.
+      #
+      # Copied live, NOT via the admin-API snapshot. A snapshot is the
+      # consistent way, but --web.enable-admin-api also enables
+      # delete_series/clean_tombstones, and Prometheus listens on 0.0.0.0:9090
+      # with tcp/9090 open to every docker bridge (br-+, for the homepage
+      # container), so any container could wipe the history. A live copy is
+      # safe enough: blocks are immutable once written, and the WAL/head is
+      # repaired (torn tail truncated) on start, so a restore loses at most the
+      # last ~2 h. One wrinkle: if compaction deletes a block dir mid-read,
+      # restic logs "file not found" and that run exits 3 (incomplete
+      # snapshot); the next night's run picks up the compacted block.
+      # Restore with prometheus STOPPED.
+      # ⚠️ riverwatch-full-backfill.sh WIPES this data dir before reloading;
+      # since 2026-12-07 that also wipes the house history. Back up first.
+      "/var/lib/prometheus2/data"
       "/var/backup/postgresql"
       # Stacks book catalog. The database (the only record of what the flood
       # destroyed) rides /var/backup/postgresql above — "stacks" is in the

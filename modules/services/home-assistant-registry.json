@@ -1,0 +1,134 @@
+{
+  "areas": {
+    "Basement": {
+      "floor": "ground_level",
+      "icon": "mdi:home-floor-b"
+    },
+    "Bathroom": {
+      "floor": "main_floor",
+      "icon": "mdi:shower",
+      "labels": [
+        "Costway zone"
+      ]
+    },
+    "Dining Room": {
+      "floor": "main_floor",
+      "icon": "mdi:silverware-fork-knife",
+      "labels": [
+        "Costway zone"
+      ]
+    },
+    "Garage": {
+      "floor": "ground_level",
+      "icon": "mdi:garage"
+    },
+    "Kids' Bedroom": {
+      "floor": "main_floor",
+      "icon": "mdi:bunk-bed",
+      "labels": [
+        "Turbro zone"
+      ]
+    },
+    "Kitchen": {
+      "floor": "main_floor",
+      "icon": "mdi:kettle",
+      "labels": [
+        "Costway zone"
+      ]
+    },
+    "Laundry": {
+      "floor": "main_floor",
+      "icon": "mdi:washing-machine"
+    },
+    "Living Room": {
+      "floor": "main_floor",
+      "icon": "mdi:sofa",
+      "labels": [
+        "Turbro zone"
+      ]
+    },
+    "Master Bedroom": {
+      "floor": "main_floor",
+      "icon": "mdi:bed",
+      "labels": [
+        "Costway zone"
+      ]
+    },
+    "Mudroom": {
+      "floor": "main_floor",
+      "icon": "mdi:archive"
+    },
+    "Outdoors": {
+      "floor": null,
+      "icon": "mdi:pine-tree"
+    },
+    "Playroom": {
+      "floor": "main_floor",
+      "icon": "mdi:teddy-bear",
+      "labels": [
+        "Turbro zone"
+      ]
+    }
+  },
+  "core": {
+    "country": "US",
+    "currency": "USD",
+    "elevation": 149,
+    "external_url": "https://ha.rosemaryacres.com",
+    "language": "en",
+    "time_zone": "America/New_York",
+    "unit_system": "us_customary"
+  },
+  "devices": {
+    "basement-thermometer": {
+      "area": "Basement",
+      "entityPrefix": "basement_thermometer",
+      "mac": "C8:0B:86:06:5D:19",
+      "name": "Thermometer"
+    },
+    "living-room-thermometer": {
+      "area": "Living Room",
+      "entityPrefix": "living_room_thermometer",
+      "mac": "D3:21:C5:06:1A:65",
+      "name": "Thermometer"
+    },
+    "master-bedroom-thermometer": {
+      "area": "Master Bedroom",
+      "entityPrefix": "master_bedroom_thermometer",
+      "mac": "D0:C8:45:06:35:47",
+      "name": "Thermometer"
+    },
+    "outdoors-thermometer": {
+      "area": "Outdoors",
+      "entityPrefix": "outdoors_thermometer",
+      "mac": "C8:0B:85:46:29:50",
+      "name": "Thermometer"
+    },
+    "playroom-thermometer": {
+      "area": "Playroom",
+      "entityPrefix": "playroom_thermometer",
+      "mac": "C8:0B:86:06:77:44",
+      "name": "Thermometer"
+    }
+  },
+  "floors": {
+    "ground_level": {
+      "level": 0,
+      "name": "Ground Level"
+    },
+    "main_floor": {
+      "level": 1,
+      "name": "Main Floor"
+    }
+  },
+  "labels": {
+    "Costway zone": {
+      "color": "blue",
+      "icon": "mdi:hvac"
+    },
+    "Turbro zone": {
+      "color": "orange",
+      "icon": "mdi:hvac"
+    }
+  }
+}
