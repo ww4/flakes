@@ -720,6 +720,8 @@
       # cover cache + known-missing.txt: re-fetchable from Open Library in
       # theory, but 2,100+ covers took real time to accumulate.
       "/var/lib/stacks"
+      # OpenFumes price reports and pledges: nightly copies made by openfumes-backup.
+      "/var/lib/openfumes-backup"
       # DOW forum uploads mirrored from DO Spaces (modules/services/dow-uploads-backup.nix).
       # ~46 GB / 194k objects: 12 years of user photos whose ONLY other copy is the
       # Spaces bucket itself — the nightly Discourse backup is database-only, and
