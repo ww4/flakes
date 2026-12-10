@@ -228,9 +228,11 @@ in
 
     gradePort = lib.mkOption {
       type = lib.types.port;
-      default = 8123;
+      default = 8131;
       description = ''
         Loopback port for the grading endpoint. nginx proxies /news/g to it.
+        Was 8123 until 2026-12-07; moved so Home Assistant can have its
+        standard port (8123 binds every address, so the two collided).
       '';
     };
 

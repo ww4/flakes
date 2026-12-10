@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import outbound
+from . import alerts, outbound
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -136,7 +136,7 @@ def acknowledge(settings: Settings, fp: str, now: float | None = None) -> bool:
 
 # ---------------------------------------------------------------- the server
 
-_STATUS = {200: "OK", 202: "Accepted", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large"}
+_STATUS = {200: "OK", 201: "Created", 202: "Accepted", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large"}
 MAX_BODY = 1 << 20
 
 
@@ -176,17 +176,90 @@ async def _handle(settings: Settings, reader: asyncio.StreamReader, writer: asyn
         lines_out = await handle_payload(settings, payload)
         await _respond(writer, 202, "\n".join(lines_out) + "\n")
     elif method == "POST" and target.startswith("/ack/"):
+        # The dialplan's DTMF-1 ack. House alerts (alerts.py) first, then the
+        # Alertmanager call records; the two id spaces don't overlap in practice.
         fp = target[len("/ack/"):]
-        await _respond(writer, 200 if acknowledge(settings, fp) else 404, "ok\n" if fp else "no id\n")
+        if await alerts.acknowledge(settings, fp, "phone (pressed 1)"):
+            await _respond(writer, 200, "ok\n")
+        else:
+            await _respond(writer, 200 if acknowledge(settings, fp) else 404, "ok\n" if fp else "no id\n")
+    elif target.startswith("/v1/"):
+        await _handle_v1(settings, writer, method, target, body)
     elif method == "GET" and target == "/healthz":
         await _respond(writer, 200, "ok\n")
     else:
         await _respond(writer, 404 if method in ("GET", "POST") else 405, "no\n")
 
 
+async def _json(writer: asyncio.StreamWriter, code: int, obj: object) -> None:
+    data = json.dumps(obj).encode()
+    writer.write((f"HTTP/1.1 {code} {_STATUS.get(code, 'OK')}\r\nContent-Type: application/json\r\n"
+                  f"Content-Length: {len(data)}\r\nConnection: close\r\n\r\n").encode() + data)
+    await writer.drain()
+    writer.close()
+
+
+async def _handle_v1(settings: Settings, writer: asyncio.StreamWriter, method: str, target: str, body: bytes) -> None:
+    """House alerts (alerts.py):
+         POST /v1/alert              raise (idempotent per id)
+         POST /v1/alert/<id>/ack     acknowledge (HA button)
+         POST /v1/alert/<id>/clear   condition resolved
+         POST /v1/ack-all            acknowledge every active alert
+         GET  /v1/alerts             every alert's state (active first)"""
+    parts = target.split("?", 1)[0].strip("/").split("/")
+    try:
+        if method == "POST" and parts == ["v1", "alert"]:
+            try:
+                payload = json.loads(body or b"{}")
+            except ValueError:
+                await _json(writer, 400, {"error": "not json"})
+                return
+            if not isinstance(payload, dict):
+                await _json(writer, 400, {"error": "expected a JSON object"})
+                return
+            status, a = await alerts.raise_alert(settings, payload)
+            await alerts.tick(settings)   # deliver the push now, not on the next tick
+            await _json(writer, 201 if status == "raised" else 200, {"status": status, "alert": alerts.summary(a)})
+        elif method == "POST" and len(parts) == 4 and parts[:2] == ["v1", "alert"] and parts[3] in ("ack", "clear"):
+            fn = alerts.acknowledge(settings, parts[2], "Home Assistant") if parts[3] == "ack" else alerts.clear(settings, parts[2])
+            a = await fn
+            await alerts.tick(settings)
+            if a is None:
+                await _json(writer, 404, {"error": f"no active alert {parts[2]!r}"})
+            else:
+                await _json(writer, 200, {"status": parts[3] + "ed" if parts[3] == "clear" else "acknowledged", "alert": alerts.summary(a)})
+        elif method == "POST" and parts == ["v1", "ack-all"]:
+            done = await alerts.ack_all(settings, "Home Assistant")
+            await alerts.tick(settings)
+            await _json(writer, 200, {"acknowledged": done})
+        elif method == "GET" and parts == ["v1", "alerts"]:
+            items = sorted(alerts.all_alerts(settings), key=lambda a: (not a.active, -a.raised_at))
+            await _json(writer, 200, {"alerts": [alerts.summary(a) for a in items]})
+        else:
+            await _json(writer, 404 if method in ("GET", "POST") else 405, {"error": "no such endpoint"})
+    except alerts.AlertError as exc:
+        await _json(writer, 400, {"error": str(exc)})
+
+
+async def _ticker(settings: Settings) -> None:
+    """The house-alert clock. Never dies: a failing tick is logged and retried."""
+    while True:
+        try:
+            await alerts.tick(settings)
+        except Exception:   # noqa: BLE001
+            log.exception("alerts: tick failed")
+        await asyncio.sleep(settings.alert_tick_s)
+
+
 async def serve(settings: Settings) -> None:
     settings.calls_dir.mkdir(parents=True, exist_ok=True)
+    settings.alerts_dir.mkdir(parents=True, exist_ok=True)
     server = await asyncio.start_server(lambda r, w: _handle(settings, r, w), settings.hook_host, settings.hook_port)
-    log.info("escalation hook listening on %s:%d", settings.hook_host, settings.hook_port)
-    async with server:
-        await server.serve_forever()
+    log.info("escalation hook listening on %s:%d (house alerts: targets=%s%s)", settings.hook_host, settings.hook_port,
+             ",".join(settings.alert_targets) or "NONE", " DRY RUN" if settings.alerts_dry_run else "")
+    ticker = asyncio.create_task(_ticker(settings))
+    try:
+        async with server:
+            await server.serve_forever()
+    finally:
+        ticker.cancel()

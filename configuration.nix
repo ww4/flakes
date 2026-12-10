@@ -121,7 +121,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/user-unit-metrics.nix  # herdr CPU/mem into the textfile collector — see its header
     ./modules/services/internet-usage         # internet-only byte counters (nftables): gromit's and the IoT segment's share
     ./modules/services/internet-usage/snmp.nix  # house total from the switch's ONT port (SNMP) + the "Internet usage" dashboard
-    ./modules/services/home-assistant.nix   # house device hub (Refoss, ESPHome, Govee BLE, Midea), LAN/tailnet :8124 — no vhost yet
+    ./modules/services/home-assistant.nix   # house device hub (Refoss, ESPHome, Govee BLE, Midea), LAN/tailnet :8123 — no vhost yet
     ./modules/services/mam-seedbox.nix      # INERT (enable=false): registers the AirVPN exit IP with MAM's dynamic-seedbox API on change
     hm.recyclarr
     ./modules/services/arr-settings.nix     # declarative Sonarr/Radarr/Prowlarr app settings (recyclarr owns profiles/CFs)
@@ -153,6 +153,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/roku                 # the Roku on the TV: ECP control for the radio page's remote
     ./modules/services/asterisk.nix         # house PBX (pjsip): dial 0 for the switchboard, 1XX for a handset — LAN/tailnet only
     ./modules/services/switchboard.nix      # dial 0: whisper -> intents / claude -p -> piper (FastAGI behind Asterisk)
+    ./modules/services/openfumes.nix        # gas prices along a route: Nostr relay + scorer + web app, private test copy
     ./modules/services/media-gate.nix       # do finished downloads actually parse as media? (ffprobe allowlist, reports only)
     ./modules/agent/daybook.nix             # 09:00/20:00 claude -p bookends: plan the day / review + tomorrow
     ./modules/agent/queue-replies.nix       # gromit's half of the agent-vm reply channel (contract v1)

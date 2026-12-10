@@ -140,7 +140,7 @@ def _item_url(con, item_id: int):
     return row["url"] if row else None
 
 
-def serve(host: str = "127.0.0.1", port: int = 8123, db_path=None) -> int:
+def serve(host: str = "127.0.0.1", port: int = 8131, db_path=None) -> int:
     GradeHandler.db_path = db_path
     # Touch the schema once at startup so the first click is not the thing
     # that discovers the database is unusable.
@@ -158,4 +158,4 @@ def serve(host: str = "127.0.0.1", port: int = 8123, db_path=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(serve(port=int(os.environ.get("NEWSDESK_GRADE_PORT", "8123"))))
+    sys.exit(serve(port=int(os.environ.get("NEWSDESK_GRADE_PORT", "8131"))))

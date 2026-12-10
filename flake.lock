@@ -182,6 +182,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-hass": {
+      "locked": {
+        "lastModified": 1796288735,
+        "narHash": "sha256-T8KUB70oTLD9fjeCP0yS2gNVD4FiVTParnFUtZy42oI=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "dd3cfcafd3168dacca0c76edcb40f60247041ade",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixos-26.11",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-php": {
       "locked": {
         "lastModified": 1792615934,
@@ -256,6 +272,7 @@
         "nixos-06cb-009a-fingerprint-sensor": "nixos-06cb-009a-fingerprint-sensor",
         "nixpkgs": "nixpkgs_3",
         "nixpkgs-2505": "nixpkgs-2505",
+        "nixpkgs-hass": "nixpkgs-hass",
         "nixpkgs-php": "nixpkgs-php",
         "nixpkgs-silverbullet": "nixpkgs-silverbullet",
         "sops-nix": "sops-nix",

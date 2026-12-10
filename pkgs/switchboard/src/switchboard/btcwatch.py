@@ -23,12 +23,17 @@ Flow (cli `btc-watch`, on switchboard-btcwatch.timer):
      CANDIDATE and reports nothing; it is confirmed one hour later only if the
      move was retained. That is what keeps a reverted blip quiet, and it is the
      retention idea the stale docstring above was reaching for.
+     2026-11-30: the arming size is no longer flat. It is the larger of
+     btc_step_pct (1.75%) and 2x the hourly sigma over the past week
+     (step_bar), so a choppier market raises the bar by itself.
   3. fire only if it's a new leg vs the last explained reference (a further
      threshold move in the same direction, a direction flip, or the prior
      explanation aged out) -> one claude -p call -> store as the "btc-move"
      standing answer + one quiet-hours-respecting ntfy + one entry appended to
      a small rolling Atom feed on disk (btc_feed_path, served by the digest
      vhost) that newsdesk polls as a bitcoin-lane source.
+     2026-11-30: the feed entry and the ntfy go out only when the explanation
+     says CATALYST: yes. A purely technical move is still stored for the phone.
 
 The phone reads it back via the "btc-move" intent ("why did bitcoin move");
 the digest picks it up via the feed, so no second model call is ever made.
@@ -261,6 +266,26 @@ def detect_step(hist: list[tuple[float, float]], now_ts: float, *,
     return None
 
 
+def step_bar(hist: list[tuple[float, float]], now_ts: float, *, floor_pct: float,
+             vol_k: float, vol_hours: int, vol_min_hours: int) -> tuple[float, float | None]:
+    """The size a fast move must reach to arm a candidate: the larger of a flat
+    floor and vol_k x the hourly-return sigma over the trailing vol_hours.
+    Returns (bar_pct, sigma_pct); sigma is None when history is too short and
+    the floor alone applies.
+
+    A choppier market raises the bar by itself (Chris, 2026-11-30). The
+    baseline is a WEEK, not a day: a day's sigma collapses over a quiet
+    weekend, and then ordinary noise scores as an outlier. The newest two
+    hours are left out so the step being judged cannot inflate its own bar.
+    """
+    hp = _hourly(hist, now_ts, vol_hours + 2)[:-2]
+    rets = [math.log(hp[j] / hp[j - 1]) for j in range(1, len(hp)) if hp[j - 1] > 0 and hp[j] > 0]
+    if len(rets) < vol_min_hours:
+        return floor_pct, None
+    sigma = _stdev(rets) * 100
+    return max(floor_pct, vol_k * sigma), sigma
+
+
 def _source_path(settings: Settings) -> Path:
     return settings.state_dir / "btc-last-source.txt"
 
@@ -394,8 +419,10 @@ def step_tick(settings: Settings, hist: list[tuple[float, float]], now_ts: float
                     max(float(cand["start_price"]), price), price, minutes)
         return move, f"candidate CONFIRMED — {frac * 100:.0f}% retained"
 
-    step = detect_step(hist, now_ts, step_pct=settings.btc_step_pct,
-                       window_s=settings.btc_step_window_s)
+    bar, sigma = step_bar(hist, now_ts, floor_pct=settings.btc_step_pct,
+                          vol_k=settings.btc_step_vol_k, vol_hours=settings.btc_step_vol_hours,
+                          vol_min_hours=settings.btc_step_vol_min_hours)
+    step = detect_step(hist, now_ts, step_pct=bar, window_s=settings.btc_step_window_s)
     if step is None:
         return None, None
     start_p = step.lo if step.direction == "up" else step.hi
@@ -404,7 +431,9 @@ def step_tick(settings: Settings, hist: list[tuple[float, float]], now_ts: float
         "start_price": start_p, "peak_price": price,
         "start_ts": now_ts - step.minutes * 60, "armed_ts": now_ts,
     })
-    return None, f"candidate ARMED — {step.direction} {step.pct}% in {int(step.minutes)}m, not reporting yet"
+    basis = f"bar {bar:.2f}%, weekly sigma {sigma:.2f}%" if sigma is not None else f"bar {bar:.2f}% (floor; under a day of history)"
+    return None, (f"candidate ARMED — {step.direction} {step.pct}% in {int(step.minutes)}m "
+                  f"({basis}), not reporting yet")
 
 
 def is_new_leg(move: Move, last: dict | None, *, threshold_pct: float, reexplain_after_s: float, now_ts: float) -> bool:
@@ -443,6 +472,13 @@ liquidation cascade with no news), say exactly that — that is a valid, useful 
 - Two or three short spoken sentences. Plain prose, no markdown, no URLs, no \
 "Sources" list. Lead sentence = the cause.
 
+Before the answer, write ONE line on its own, exactly "CATALYST: yes" or \
+"CATALYST: no". yes = you found a specific news, macro, regulatory or flow event \
+that drove or accompanied this move (including a named, still-unfolding one such \
+as continued ETF outflows, or bitcoin tracking a stock-market move with a known \
+cause). no = it looks purely technical: a bounce, a squeeze, thin trading, or \
+"no fresh news". Then the answer on the following lines.
+
 """
 
 
@@ -450,7 +486,8 @@ def _dollars(n: float) -> str:
     return f"{round(n):,}"
 
 
-def explain(settings: Settings, move: Move) -> str:
+def explain(settings: Settings, move: Move) -> tuple[str, bool]:
+    """Returns (spoken text, catalyst found). See split_catalyst."""
     when = time.strftime("%-I:%M %p", time.localtime())
     prompt = _PROMPT.format(dir_word=("up" if move.direction == "up" else "down"), pct=move.pct,
                             lo=_dollars(move.lo if move.direction == "up" else move.hi),
@@ -462,13 +499,32 @@ def explain(settings: Settings, move: Move) -> str:
     )
     if proc.returncode != 0:
         raise SourceError(f"claude -p exited {proc.returncode}: {proc.stderr[-300:]}")
-    text = _clean_answer(proc.stdout)
+    catalyst, body = split_catalyst(proc.stdout)
+    text = _clean_answer(body)
     if not text:
         raise SourceError("claude -p returned nothing")
-    return text
+    if catalyst is None:
+        log.warning("btc-watch: no CATALYST line in the answer; treating it as news")
+        catalyst = True
+    return text, catalyst
 
 
 import re as _re
+
+_CATALYST_RE = _re.compile(r"^\s*\**\s*CATALYST\s*:\s*\**\s*(yes|no)\b\**[^\n]*\n?", _re.I | _re.M)
+
+
+def split_catalyst(raw: str) -> tuple[bool | None, str]:
+    """Pull the "CATALYST: yes|no" line out of the model's answer.
+
+    Returns (catalyst, rest). catalyst is None when the line is missing; the
+    caller then treats the move as news, so a format slip can only let an item
+    through, never hide a real story.
+    """
+    m = _CATALYST_RE.search(raw)
+    if not m:
+        return None, raw
+    return m.group(1).lower() == "yes", raw[:m.start()] + raw[m.end():]
 
 
 def _clean_answer(raw: str) -> str:
@@ -568,15 +624,23 @@ async def run(settings: Settings, now_ts: float | None = None) -> dict:
     log.info("btc-watch: %s %.1f%% (%s->%s over %dm) — explaining", move.direction, move.pct,
              _dollars(move.lo), _dollars(move.now), int(move.minutes))
     try:
-        text = explain(settings, move)
+        text, catalyst = explain(settings, move)
     except SourceError as exc:
         log.warning("btc-watch explain: %s", exc)
         return {"ok": False, "error": str(exc), "move": f"{move.direction} {move.pct}%"}
+    # Always stored: the phone's "why did bitcoin move" should still get an
+    # answer, and is_new_leg needs the reference so the same leg is not paid
+    # for twice. Only the outward reports are gated on there being news.
     _store_move(settings, move, text, now_ts)
-    write_feed(settings, move, text, now_ts)
-    _notify(settings, move, text)
+    reported = catalyst or not settings.btc_require_catalyst
+    if reported:
+        write_feed(settings, move, text, now_ts)
+        _notify(settings, move, text)
+    else:
+        log.info("btc-watch: no catalyst found — stored for the phone, not reported")
     return {"ok": True, "price": price, "move": f"{move.direction} {move.pct}%",
-            "explained": "new", "text": text[:120], **({"step": step_status} if step_status else {})}
+            "explained": "new", "catalyst": catalyst, "reported": reported, "text": text[:120],
+            **({"step": step_status} if step_status else {})}
 
 
 def _move_path(settings: Settings) -> Path:
