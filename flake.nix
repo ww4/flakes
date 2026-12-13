@@ -159,6 +159,20 @@
           ];
         };
 
+        # shaun — the kitchen PC: ThinkCentre M920z all-in-one, touchscreen,
+        # GNOME. Joined 2026-12-13 from a stock NixOS 26.11 install (was
+        # Windows 11). Applies `main` via comin; the agent reaches it over SSH
+        # from gromit with the scoped login in hosts/shaun/agent-access.nix.
+        shaun = lib.nixosSystem {
+          inherit system;
+          modules = [
+            comin.nixosModules.comin
+            ./hosts/shaun/hardware-configuration.nix
+            ./hosts/shaun/configuration.nix
+            ./modules/agent/comin.nix   # GitOps applier — builds nixosConfigurations.shaun
+          ];
+        };
+
         # marcus — ThinkPad T480 laptop (chris + mary), intermittently online.
         # KDE Plasma 6 + Hyprland; T480 fingerprint unlock. Joined the fleet
         # 2026-06-24 (was its own nixpkgs-25.05 flake); now rides unstable and
