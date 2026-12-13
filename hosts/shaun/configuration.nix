@@ -158,7 +158,13 @@
   # Trade-off: saved passwords are protected only by file permissions on
   # ~/.config/google-chrome, which is what the auto-login keyring gave anyway.
   environment.systemPackages = [
-    (pkgs.google-chrome.override { commandLineArgs = "--password-store=basic"; })
+    # --wayland-text-input-version=3: GNOME (mutter) speaks only the v3 Wayland
+    # text-input protocol, and Chrome defaults to v1, so without this the
+    # on-screen keyboard never pops up for a tap in a Chrome text field.
+    # (NIXOS_OZONE_WL already adds --enable-wayland-ime.)
+    (pkgs.google-chrome.override {
+      commandLineArgs = "--password-store=basic --wayland-text-input-version=3";
+    })
   ];
   # Run Chromium-based apps as native Wayland clients under GNOME, not through
   # XWayland. On this touchscreen that gives real touch events (pinch-zoom,
