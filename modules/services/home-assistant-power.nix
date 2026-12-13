@@ -1,9 +1,20 @@
 # Home Assistant: house power by circuit (Refoss EM16P) and the alerts it feeds.
 #
 # Hardware (installed 2026-12-12): Refoss EM16P at 192.168.1.111, 2 x 200 A
-# mains clamps + 16 x 60 A circuit clamps. HA reads it with the built-in
-# `refoss` integration (local only, polls every 15 s). The device is not bound
-# to any cloud account.
+# mains clamps + 16 x 60 A circuit clamps. Not bound to any cloud account.
+#
+# How HA reads it: a command_line sensor (sensor.refoss_em16p) POSTs one
+# request every 15 s and keeps all 18 channels as its `electricity` attribute.
+# NOT the built-in `refoss` integration: its UDP discovery finds nothing on
+# this firmware (3.1.11; tried 2026-12-12 with udp/9989 open), and it has no
+# way to add a device by IP. The local API, found by probing (Refoss's docs
+# site didn't render): POST http://<ip>/config, a Meross-style header with
+# sign = md5(messageId + key + timestamp), key "" while unbound. The device
+# REJECTS a reused messageId (it drops the connection) but does not check the
+# timestamp, so every request needs a fresh random id: hence a script, not a
+# fixed `rest` payload. Units: power mW, current mA, voltage mV.
+# ⚠️ The IP is fixed below: reserve it in the router (DHCP), or this breaks
+# the day the lease moves.
 #
 # Wiring, as installed (Chris, 2026-12-12; board "Breaker Panel - 335 Hudson
 # Lane"). Legs alternate by panel ROW: odd rows (L1, L3 .. R1, R3 ..) are the
@@ -27,11 +38,7 @@
 # the heating elements; the dryer's motor and the stove's clock and light run
 # on one leg only, so those two read slightly off.
 #
-# Entity IDs: the Refoss integration names its sensors after the device
-# ("<device>_a4_power" ...) and its unique IDs ("<mac>_<channel><key>") don't
-# fit home-assistant-registry's MAC- prefix rule. So the circuit sensors here
-# find their channel by PORT among the refoss integration's entities, and keep
-# working whatever the device ends up called.
+# Channel numbers: 1-6 = A1-A6, 7-12 = B1-B6, 13-18 = C1-C6.
 #
 # What this adds, all Nix-owned:
 #   sensor.<circuit>_power    W, one per circuit, x2 applied (template)
@@ -48,7 +55,7 @@
 #
 # Not here yet: cost per task (Owen Electric tariff x circuit energy), a
 # Grafana board, the mudroom freezer (is it on L1? the spare clamp will tell).
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   # Refoss port -> circuit. `mult` = 2 for the one-clamp 240 V loads.
@@ -72,10 +79,31 @@ let
   ];
   mains = [ "a1" "b1" ];
 
-  # The refoss entity for a port's power. Exact suffix, so "_a4_power" never
-  # matches "_a4_power_factor".
-  refossPower = port:
-    "(integration_entities('refoss') | select('search', '_${port}_power$') | list + ['sensor.refoss_${port}_missing']) | first";
+  refossIp = "192.168.1.111";
+  raw = "sensor.refoss_em16p";
+
+  # One fresh, signed request for all channels (see the header).
+  refossPoll = pkgs.writeShellScript "refoss-poll" ''
+    set -eu
+    mid=$(${pkgs.coreutils}/bin/head -c 16 /dev/urandom | ${pkgs.coreutils}/bin/md5sum | ${pkgs.coreutils}/bin/cut -c1-32)
+    ts=$(${pkgs.coreutils}/bin/date +%s)
+    sign=$(printf '%s' "$mid$ts" | ${pkgs.coreutils}/bin/md5sum | ${pkgs.coreutils}/bin/cut -c1-32)
+    exec ${pkgs.curl}/bin/curl -sf -m 8 -H 'Content-Type: application/json' \
+      -d '{"header":{"from":"http://${refossIp}/config","messageId":"'"$mid"'","method":"GET","namespace":"Appliance.Control.ElectricityX","payloadVersion":1,"sign":"'"$sign"'","timestamp":'"$ts"',"triggerSrc":"HA","uuid":""},"payload":{"electricity":[{"channel":65535}]}}' \
+      http://${refossIp}/config
+  '';
+
+  channel = port:
+    let
+      group = { a = 0; b = 6; c = 12; }.${builtins.substring 0 1 port};
+    in
+    group + lib.toInt (builtins.substring 1 1 port);
+
+  # A port's reading as a Jinja list: [ {channel, power, ...} ] or [].
+  chan = port: "((state_attr('${raw}', 'electricity') or []) | selectattr('channel', 'eq', ${toString (channel port)}) | list)";
+  # Watts for a port (mW -> W), and whether the port has a reading.
+  watts = port: "(${chan port}[0].power / 1000)";
+  hasPort = port: "(${chan port} | count > 0)";
 
   circuitSensor = c: {
     name = "${c.name} power";
@@ -83,8 +111,8 @@ let
     unit_of_measurement = "W";
     device_class = "power";
     state_class = "measurement";
-    state = "{% set e = ${refossPower c.port} %}{{ (states(e) | float * ${toString (c.mult or 1)}) | round(1) }}";
-    availability = "{% set e = ${refossPower c.port} %}{{ has_value(e) }}";
+    state = "{{ (${watts c.port} * ${toString (c.mult or 1)}) | round(1) }}";
+    availability = "{{ ${hasPort c.port} }}";
     attributes = {
       breaker = c.breaker;
       refoss_port = lib.toUpper c.port;
@@ -159,9 +187,25 @@ in
 {
   # The alerts use the switchboard rest_commands (home-assistant-alerts.nix).
   config = lib.mkIf (config.services.home-assistant.enable && config.services.switchboard.enable) {
-    # Refoss discovery: HA broadcasts to udp/9988 and the device answers to
-    # udp/9989. Without this the config flow finds nothing.
-    networking.firewall.interfaces."enp3s0".allowedUDPPorts = [ 9989 ];
+    # command_line must be listed: this HA build ships an integration's Python
+    # deps (here jsonpath-python) only for extraComponents.
+    services.home-assistant.extraComponents = [ "command_line" ];
+
+    # The raw poll: all 18 channels in one attribute, every 15 s. Kept out
+    # of the recorder (the circuit sensors below are what's worth keeping).
+    services.home-assistant.config."command_line power" = [{
+      sensor = {
+        name = "Refoss EM16P";
+        unique_id = "refoss_em16p";
+        command = "${refossPoll}";
+        scan_interval = 15;
+        command_timeout = 12;
+        value_template = "{{ value_json.payload.electricity | count }}";
+        json_attributes_path = "$.payload";
+        json_attributes = [ "electricity" ];
+      };
+    }];
+    services.home-assistant.config.recorder.exclude.entities = [ raw ];
 
     services.home-assistant.config = {
       "template power" = [{
@@ -172,8 +216,8 @@ in
             unit_of_measurement = "W";
             device_class = "power";
             state_class = "measurement";
-            state = "{{ (" + lib.concatMapStringsSep " + " (p: "states(${refossPower p}) | float") mains + ") | round(1) }}";
-            availability = "{{ " + lib.concatMapStringsSep " and " (p: "has_value(${refossPower p})") mains + " }}";
+            state = "{{ (" + lib.concatMapStringsSep " + " watts mains + ") | round(1) }}";
+            availability = "{{ " + lib.concatMapStringsSep " and " hasPort mains + " }}";
           }
           {
             # Everything not on a clamp: lights, the other outlet circuits.
