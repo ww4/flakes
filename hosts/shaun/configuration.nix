@@ -146,7 +146,14 @@
   nixpkgs.config.allowUnfree = true;
 
   # Google Chrome, Chris's browser of choice (unfree, hence allowUnfree above).
-  environment.systemPackages = [ pkgs.google-chrome ];
+  # --password-store=basic: Chrome keeps its saved-password key in its own
+  # profile instead of the GNOME keyring. With auto-login the keyring is never
+  # unlocked, so otherwise Chrome nags for the keyring password on every start.
+  # Trade-off: saved passwords are protected only by file permissions on
+  # ~/.config/google-chrome, which is what the auto-login keyring gave anyway.
+  environment.systemPackages = [
+    (pkgs.google-chrome.override { commandLineArgs = "--password-store=basic"; })
+  ];
   # Run Chromium-based apps as native Wayland clients under GNOME, not through
   # XWayland. On this touchscreen that gives real touch events (pinch-zoom,
   # touch scrolling), and makes the on-screen keyboard pop up in text fields.
