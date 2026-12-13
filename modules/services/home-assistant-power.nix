@@ -45,10 +45,9 @@
 #   sensor.<circuit>_energy   kWh, running total (Riemann sum of the above)
 #   sensor.house_power / _energy, sensor.unmonitored_power
 #   alerts (switchboard, see home-assistant-alerts.nix):
-#     dining freezers circuit dead   wake  (Chris: a freezer failure may wake him)
-#     dining freezers not cycling    warn  (thresholds are first guesses: tune
-#                                           them on a week of data)
-#     kitchen fridge circuit dead    warn
+#     dining freezers not running    warn  (no compressor run in 4 h; wake once
+#                                           tuned: see coldStorage below)
+#     kitchen fridge not running     warn  (same)
 #     power monitor offline          warn  (every power alert is blind then)
 # Long history: HA's Prometheus exporter, scraped every 15 s (the Refoss poll
 # rate) by home-assistant.nix.
@@ -105,9 +104,17 @@ let
   watts = port: "(${chan port}[0].power / 1000)";
   hasPort = port: "(${chan port} | count > 0)";
 
+  # default_entity_id: without it HA derives the ID from the NAME, so
+  # "Kitchen fridge and microwave power" became
+  # sensor.kitchen_fridge_and_microwave_power while the energy sum and the
+  # alerts read sensor.kitchen_fridge_power (2026-12-12, renamed live). It
+  # only applies when the entity is first created; the live IDs are in HA's
+  # entity registry. The integration (energy) and statistics platforms have
+  # no such option: their IDs come from their names, or from the registry.
   circuitSensor = c: {
     name = "${c.name} power";
     unique_id = "circuit_${c.id}_power";
+    default_entity_id = "sensor.${c.id}_power";
     unit_of_measurement = "W";
     device_class = "power";
     state_class = "measurement";
@@ -134,55 +141,86 @@ let
     max_sub_interval = { minutes = 5; };
   };
 
-  # Thresholds. First guesses (Chris, 2026-12-12: three chest freezers on L15
-  # read 188 W with compressors running). Tune on a week of history.
-  deadWatts = 3; # a circuit with anything plugged in idles above this
-  deadFor = 30; # minutes below deadWatts before "dead"
-  cycleWatts = 40; # a compressor running draws well above this
-  cycleHours = 4; # no compressor run in this long = something's wrong
+  # Cold-storage watch: "no compressor run in N hours". ONE signal covers a
+  # tripped breaker, an unplugged cord and a compressor that quit, because
+  # the Refoss reads an idle fridge or freezer as exactly 0 (it rounds small
+  # currents to zero: 2026-12-12, the kitchen fridge flipped 46 W -> 0 mA
+  # between polls). So "dead circuit" and "normal off-cycle" look the same
+  # for minutes on end; only a long gap means trouble. PR 589's 30-minute
+  # "circuit dead" alerts were wrong for that reason (a normal off-cycle
+  # would have tripped them; the dining one could wake Chris) and were
+  # switched off live, then removed here.
+  #
+  # Severity is WARN for now (held through quiet hours, delivered at 07:00):
+  # a chest freezer holds for a day or more shut, and a false 3 AM call is
+  # the bigger risk until a week of data shows the longest healthy gap.
+  # Then the dining trio can go to wake (Chris: a freezer failure may wake
+  # him). First-guess thresholds; tune them on that week.
+  runWatts = 40; # a compressor running draws well above this
+  coldStorage = [
+    { id = "dining_freezers"; label = "Dining freezers"; hours = 4; severity = "warn"; }
+    { id = "kitchen_fridge"; label = "Kitchen fridge"; hours = 4; severity = "warn"; }
+  ];
 
   # comin deploys restart HA and RESET `for:` timers, so each alert re-checks
-  # at start and every 5 min, and holds by last_changed instead of `for:`.
+  # at start and every 5 min.
   recheck = [
     { trigger = "homeassistant"; event = "start"; }
     { trigger = "time_pattern"; minutes = "/5"; }
   ];
-  heldBelow = entity: watts: minutes: {
-    condition = "template";
-    value_template = "{{ has_value('${entity}') and states('${entity}') | float < ${toString watts} and now() - states.${entity}.last_changed > timedelta(minutes=${toString minutes}) }}";
-  };
 
   raise = args: { action = "rest_command.switchboard_alert_raise"; data = args; };
   clear = id: { action = "rest_command.switchboard_alert_clear"; data = { inherit id; }; };
 
-  circuitDead = { id, entity, label, severity }: [
-    {
-      id = "power_${id}_dead";
-      alias = "Power: ${label} circuit dead";
-      mode = "single";
-      triggers = [{ trigger = "numeric_state"; entity_id = entity; below = deadWatts; for = "00:${toString deadFor}:00"; }] ++ recheck;
-      conditions = [ (heldBelow entity deadWatts deadFor) ];
-      actions = [
-        (raise {
-          id = "power-${id}-dead";
-          inherit severity;
-          title = "${label}: no power";
-          message = "The ${label} circuit has drawn under ${toString deadWatts} W for ${toString deadFor} minutes. Tripped breaker, unplugged, or dead.";
-          ack_required = true;
-          escalate_after_min = 10;
-          repeat_every_min = 20;
-          max_calls = 6;
-        })
-      ];
-    }
-    {
-      id = "power_${id}_dead_clear";
-      alias = "Power: ${label} circuit back";
-      mode = "single";
-      triggers = [{ trigger = "numeric_state"; entity_id = entity; above = 20; for = "00:05:00"; }];
-      actions = [ (clear "power-${id}-dead") ];
-    }
-  ];
+  # The largest draw over the window: a compressor run shows as a peak well
+  # above runWatts. Named "<label> peak" so its ID is sensor.<id>_peak.
+  peakSensor = s: {
+    platform = "statistics";
+    name = "${s.label} peak";
+    unique_id = "${s.id}_peak";
+    entity_id = "sensor.${s.id}_power";
+    state_characteristic = "value_max";
+    max_age = { hours = s.hours; };
+    sampling_size = 2000;
+  };
+
+  notRunning = s:
+    let
+      peak = "sensor.${s.id}_peak";
+      alertId = "power-${lib.replaceStrings [ "_" ] [ "-" ] s.id}-not-running";
+    in
+    [
+      {
+        id = "power_${s.id}_not_running";
+        alias = "Power: ${s.label} not running";
+        mode = "single";
+        triggers = [{ trigger = "numeric_state"; entity_id = peak; below = runWatts; }] ++ recheck;
+        conditions = [{
+          # A full window of samples, so a fresh restart can't trip it.
+          condition = "template";
+          value_template = "{{ has_value('${peak}') and states('${peak}') | float < ${toString runWatts} and (state_attr('${peak}', 'age_coverage_ratio') or 0) > 0.9 }}";
+        }];
+        actions = [
+          (raise {
+            id = alertId;
+            inherit (s) severity;
+            title = "${s.label}: no compressor run in ${toString s.hours} h";
+            message = "The ${s.label} circuit hasn't gone above ${toString runWatts} W in ${toString s.hours} hours. Tripped breaker, unplugged, or a compressor that stopped.";
+            ack_required = true;
+            escalate_after_min = 30;
+            repeat_every_min = 60;
+            max_calls = 2;
+          })
+        ];
+      }
+      {
+        id = "power_${s.id}_running_again";
+        alias = "Power: ${s.label} running again";
+        mode = "single";
+        triggers = [{ trigger = "numeric_state"; entity_id = "sensor.${s.id}_power"; above = runWatts; for = "00:02:00"; }];
+        actions = [ (clear alertId) ];
+      }
+    ];
 in
 {
   # The alerts use the switchboard rest_commands (home-assistant-alerts.nix).
@@ -216,6 +254,7 @@ in
           {
             name = "House power";
             unique_id = "house_power";
+            default_entity_id = "sensor.house_power";
             unit_of_measurement = "W";
             device_class = "power";
             state_class = "measurement";
@@ -227,6 +266,7 @@ in
             # Small negatives come from the x2 estimate on 240 V loads.
             name = "Unmonitored power";
             unique_id = "unmonitored_power";
+            default_entity_id = "sensor.unmonitored_power";
             unit_of_measurement = "W";
             device_class = "power";
             state_class = "measurement";
@@ -238,57 +278,12 @@ in
 
       "sensor power" =
         map (c: energy c.id c.name) circuits
-        ++ [
-          (energy "house" "House")
-          {
-            # The largest draw on the freezer circuit over the window: a
-            # compressor run shows as a peak well above cycleWatts.
-            platform = "statistics";
-            name = "Dining freezers peak";
-            unique_id = "dining_freezers_peak";
-            entity_id = "sensor.dining_freezers_power";
-            state_characteristic = "value_max";
-            max_age = { hours = cycleHours; };
-            sampling_size = 2000;
-          }
-        ];
+        ++ [ (energy "house" "House") ]
+        ++ map peakSensor coldStorage;
 
       "automation power" =
-        circuitDead { id = "dining_freezers"; entity = "sensor.dining_freezers_power"; label = "Dining freezers"; severity = "wake"; }
-        ++ circuitDead { id = "kitchen_fridge"; entity = "sensor.kitchen_fridge_power"; label = "Kitchen fridge"; severity = "warn"; }
+        lib.concatMap notRunning coldStorage
         ++ [
-          {
-            # Power is on but no compressor ran for hours: a freezer that has
-            # stopped cooling. Warn, not wake, until the thresholds are tuned.
-            id = "power_dining_freezers_not_cycling";
-            alias = "Power: dining freezers not cycling";
-            mode = "single";
-            triggers = [{ trigger = "numeric_state"; entity_id = "sensor.dining_freezers_peak"; below = cycleWatts; }] ++ recheck;
-            conditions = [{
-              # A full window of samples, so a fresh restart can't trip it.
-              condition = "template";
-              value_template = "{{ has_value('sensor.dining_freezers_peak') and states('sensor.dining_freezers_peak') | float < ${toString cycleWatts} and (state_attr('sensor.dining_freezers_peak', 'age_coverage_ratio') or 0) > 0.9 }}";
-            }];
-            actions = [
-              (raise {
-                id = "power-dining-freezers-not-cycling";
-                severity = "warn";
-                title = "Dining freezers: no compressor run in ${toString cycleHours} h";
-                message = "The dining freezer circuit hasn't gone above ${toString cycleWatts} W in ${toString cycleHours} hours. A freezer may have stopped cooling.";
-                ack_required = true;
-                escalate_after_min = 30;
-                repeat_every_min = 60;
-                max_calls = 2;
-              })
-            ];
-          }
-          {
-            id = "power_dining_freezers_cycling_again";
-            alias = "Power: dining freezers cycling again";
-            mode = "single";
-            triggers = [{ trigger = "numeric_state"; entity_id = "sensor.dining_freezers_power"; above = cycleWatts; for = "00:02:00"; }];
-            actions = [ (clear "power-dining-freezers-not-cycling") ];
-          }
           {
             id = "power_monitor_offline";
             alias = "Power: monitor offline";
