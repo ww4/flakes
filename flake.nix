@@ -170,6 +170,10 @@
             ./hosts/shaun/hardware-configuration.nix
             ./hosts/shaun/configuration.nix
             ./modules/agent/comin.nix   # GitOps applier — builds nixosConfigurations.shaun
+            # Home Wi-Fi from sops: system-wide, no keyring (2026-12-13).
+            sops-nix.nixosModules.sops
+            ./modules/sops.nix
+            ./modules/wifi-home.nix
           ];
         };
 

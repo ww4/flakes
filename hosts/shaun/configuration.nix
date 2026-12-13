@@ -102,6 +102,18 @@
   # The login screen has its own suspend timer; turn that off too.
   services.displayManager.gdm.autoSuspend = false;
 
+  # Belt and braces: make suspend impossible at the systemd level. The dconf
+  # setting above only reaches a GNOME session that started after the profile
+  # existed, and on 2026-12-13 the session that predated the first switch
+  # suspended the box anyway. A suspended shaun goes fully dark, drops off
+  # Tailscale, and doesn't wake on touch. With these targets off, nothing
+  # (GNOME idle, the power menu, logind) can put it to sleep. The screen
+  # still blanks.
+  systemd.targets.sleep.enable = false;
+  systemd.targets.suspend.enable = false;
+  systemd.targets.hibernate.enable = false;
+  systemd.targets.hybrid-sleep.enable = false;
+
   # Bluetooth on (Intel AC 9560 combo card): needed for the Home Assistant
   # listener later, and GNOME's Bluetooth panel.
   hardware.bluetooth.enable = true;

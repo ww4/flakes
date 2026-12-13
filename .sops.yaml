@@ -11,6 +11,9 @@ keys:
   # wallace's host key (derived from its /etc/ssh/ssh_host_ed25519_key.pub with
   # ssh-to-age, 2026-11-02). A recipient of ONE secret only — see below.
   - &wallace age1nsth3rntelpr9mg35ah6duz6f6vde7h8exw7sfqaptld5rjh3p2q0uagrp
+  # shaun's host key (ssh-to-age of its ssh_host_ed25519_key.pub, 2026-12-13).
+  # A recipient of ONE secret only: the home Wi-Fi password.
+  - &shaun age10xxlkvc0vgw77z7pmd775xewqeytjf6dunrg93m22p0s39ghqywqvvvshj
 creation_rules:
   # ⚠️ ORDER MATTERS — sops uses the FIRST matching rule, so this scoped entry
   # must stay ABOVE the catch-all. wallace is a recipient of exactly one secret,
@@ -24,6 +27,13 @@ creation_rules:
           - *gromit
           - *chris_admin
           - *wallace
+  # Home Wi-Fi password: only the hosts that join rosemary-modem, plus Chris.
+  # gromit is wired and does NOT get it.
+  - path_regex: secrets/wifi-home\.yaml$
+    key_groups:
+      - age:
+          - *chris_admin
+          - *shaun
   - path_regex: secrets/[^/]+\.(yaml|json|env)$
     key_groups:
       - age:
