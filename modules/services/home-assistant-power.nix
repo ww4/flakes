@@ -193,7 +193,10 @@ in
 
     # The raw poll: all 18 channels in one attribute, every 15 s. Kept out
     # of the recorder (the circuit sensors below are what's worth keeping).
-    services.home-assistant.config."command_line power" = [{
+    # Plain `command_line`, NOT "command_line <label>": unlike template,
+    # sensor and automation, this integration reads only its bare key and
+    # silently ignores a labelled one (PR 590 shipped that way: no sensor).
+    services.home-assistant.config.command_line = [{
       sensor = {
         name = "Refoss EM16P";
         unique_id = "refoss_em16p";
