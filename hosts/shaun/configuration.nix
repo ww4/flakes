@@ -102,6 +102,14 @@
         # screen would just mean typing a password on the touchscreen to get
         # back to the browser.
         "org/gnome/desktop/screensaver".lock-enabled = false;
+
+        # Blank the screen after an hour idle (GNOME default: 5 minutes).
+        # With no mouse or keyboard plugged in, mutter switches the built-in
+        # touchscreen OFF while the display is blanked (meta-input-mapper.c,
+        # input_mapper_power_save_mode_changed_cb), so a tap cannot wake it.
+        # Only the power button or a key does. Chris (2026-12-13): an hour,
+        # waking it once is fine, waking it repeatedly while cooking is not.
+        "org/gnome/desktop/session".idle-delay = lib.gvariant.mkUint32 3600;
       };
     }
   ];
