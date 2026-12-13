@@ -29,11 +29,14 @@
 #   A6 R13 kitchen corner     B6 R16 kettle       (240 V)
 #   C1 L4  PC closet          C4 R18 living room mini split (240 V)
 #   C2 L10 oven outlet L      C5 L6  water heater (240 V)
-#   C3 L14 island             C6 floating spare, now on L1 (master bedroom
-#                                outlets), clamped REVERSED because L1 is an
-#                                odd row on an even-leg port. Rule for the
-#                                spare: even row = normal arrow, odd row =
-#                                reversed; then rename it below.
+#   C3 L14 island             C6 SPARE clamp, moved around to find loads.
+#                                Rule: even row = normal arrow, odd row =
+#                                reversed (C is an even-leg port). Update
+#                                `spareAt` below and add a line to its log
+#                                each time it moves, so its history reads.
+# Mains: the A1/B1 plugs were crossed at install and the clamps flipped to
+# hide it; Chris uncrossed them and flipped them back 2026-12-12 23:43. All
+# arrows now agree.
 # The 240 V loads have ONE clamp on one leg, so their power is x2. Close for
 # the heating elements; the dryer's motor and the stove's clock and light run
 # on one leg only, so those two read slightly off.
@@ -75,9 +78,19 @@ let
     { port = "c3"; id = "island_outlets"; name = "Island outlets"; breaker = "L14"; }
     { port = "c4"; id = "living_room_minisplit"; name = "Living room mini split"; breaker = "R17-18"; mult = 2; }
     { port = "c5"; id = "water_heater"; name = "Water heater"; breaker = "L6-7"; mult = 2; }
-    { port = "c6"; id = "master_outlets"; name = "Master bedroom outlets (spare clamp)"; breaker = "L1"; }
+    { port = "c6"; id = "spare_clamp"; name = "Spare clamp"; breaker = spareAt.breaker; what = spareAt.what; }
   ];
   mains = [ "a1" "b1" ];
+
+  # Where the spare clamp (C6) is now. Log, newest last:
+  #   2026-12-12 20:35-23:50  L1 master wall + bath outlets, reversed. The
+  #                           mudroom freezer IS on L1 (Chris triggered it
+  #                           23:37: 1.4 kW start surge, then +85 W). It has
+  #                           its own Inkbird + power-fail alarm, so no clamp.
+  #   2026-12-12 23:50-       R1 camper feed ("Generator / RV"), reversed
+  #                           (odd row). Heated by a 12K mini split until it
+  #                           is winterized.
+  spareAt = { breaker = "R1"; what = "camper feed"; };
 
   refossIp = "192.168.1.111";
   raw = "sensor.refoss_em16p";
@@ -125,8 +138,61 @@ let
       breaker = c.breaker;
       refoss_port = lib.toUpper c.port;
       multiplier = toString (c.mult or 1);
-    };
+    } // lib.optionalAttrs (c ? what) { clamped_on = c.what; };
   };
+
+  # Every channel's full reading -> Prometheus (node_exporter textfile), for
+  # load profiles: how often each load runs, for how long, at what watts, and
+  # house peak demand (sizing the off-grid solar, Chris 2026-12-12). HA's
+  # exporter already keeps each circuit's watts at 15 s; this adds what tells
+  # loads APART: power factor (heater ~1.0, compressor/motor 0.7-0.85),
+  # current, and voltage (sag when a big load starts). Raw per channel: the
+  # x2 for one-clamp 240 V loads is a label, not applied.
+  textfileDir = "/var/lib/node-exporter-textfile";
+  portNames = lib.listToAttrs (
+    map (c: lib.nameValuePair (toString (channel c.port)) { inherit (c) port id; mult = c.mult or 1; }) circuits
+    ++ [
+      (lib.nameValuePair (toString (channel "a1")) { port = "a1"; id = "main_left_lug"; mult = 1; })
+      (lib.nameValuePair (toString (channel "b1")) { port = "b1"; id = "main_right_lug"; mult = 1; })
+    ]
+  );
+  promJq = pkgs.writeText "refoss-prom.jq" ''
+    def row(name; v): .payload.electricity[] as $e
+      | ($names[($e.channel | tostring)]) as $n
+      | select($n != null)
+      | "\(name){port=\"\($n.port)\",circuit=\"\($n.id)\",mult=\"\($n.mult)\"} \($e | v)";
+    "# HELP refoss_power_watts Real power per Refoss channel, one leg (x2 NOT applied; see mult).",
+    "# TYPE refoss_power_watts gauge",
+    row("refoss_power_watts"; .power / 1000),
+    "# HELP refoss_current_amps Current per Refoss channel.",
+    "# TYPE refoss_current_amps gauge",
+    row("refoss_current_amps"; .current / 1000),
+    "# HELP refoss_voltage_volts Voltage on the channel's reference lead.",
+    "# TYPE refoss_voltage_volts gauge",
+    row("refoss_voltage_volts"; .voltage / 1000),
+    "# HELP refoss_power_factor Power factor per Refoss channel.",
+    "# TYPE refoss_power_factor gauge",
+    row("refoss_power_factor"; .factor),
+    "# HELP refoss_up 1 if the last poll of the Refoss succeeded.",
+    "# TYPE refoss_up gauge",
+    "refoss_up 1"
+  '';
+  refossExport = pkgs.writeShellScript "refoss-export" ''
+    set -u
+    out=${textfileDir}/refoss.prom
+    # Atomic publish: one malformed .prom file makes node_exporter drop EVERY
+    # textfile metric (see internet-usage / qbit-seed-guard).
+    tmp=$(${pkgs.coreutils}/bin/mktemp "${textfileDir}/.refoss.prom.XXXXXX") || exit 0
+    if json=$(${refossPoll}) && printf '%s' "$json" \
+        | ${pkgs.jq}/bin/jq -r --argjson names '${builtins.toJSON portNames}' -f ${promJq} > "$tmp"; then
+      :
+    else
+      # Unreachable: say so, rather than leave stale watts looking current.
+      printf '# TYPE refoss_up gauge\nrefoss_up 0\n' > "$tmp"
+    fi
+    ${pkgs.coreutils}/bin/chmod 0644 "$tmp"
+    ${pkgs.coreutils}/bin/mv -f "$tmp" "$out"
+  '';
 
   sumOf = ids: lib.concatMapStringsSep " + " (id: "states('sensor.${id}_power') | float(0)") ids;
 
@@ -244,6 +310,32 @@ in
     # command_line must be listed: this HA build ships an integration's Python
     # deps (here jsonpath-python) only for extraComponents.
     services.home-assistant.extraComponents = [ "command_line" ];
+
+    # The profile metrics above, every 30 s (node_exporter is scraped every
+    # minute; 30 s keeps each scrape fresh). Root only because the textfile
+    # directory is root's, like the other writers there.
+    systemd.services.refoss-export = {
+      description = "Refoss EM16P: per-channel power, current, voltage and power factor for Prometheus";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = refossExport;
+        User = "root";
+        ProtectSystem = "strict";
+        ReadWritePaths = [ textfileDir ];
+        ProtectHome = true;
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+        RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+      };
+    };
+    systemd.timers.refoss-export = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "1min";
+        OnUnitActiveSec = "30s";
+        AccuracySec = "1s";
+      };
+    };
 
     # The raw poll: all 18 channels in one attribute, every 15 s. Kept out
     # of the recorder (the circuit sensors below are what's worth keeping).
