@@ -90,6 +90,12 @@
         "org/gnome/settings-daemon/plugins/power" = {
           sleep-inactive-ac-type = "nothing";
           sleep-inactive-battery-type = "nothing";
+          # The power button does nothing. GNOME's default ("interactive")
+          # opens a "power off in 60 seconds" dialog, so a press meant to wake
+          # the screen would shut the PC down if nobody tapped Cancel. Touch is
+          # the way to wake the screen. Holding the button still forces
+          # power-off in firmware.
+          power-button-action = "nothing";
         };
 
         # No lock screen when the display blanks. With auto-login, a lock
