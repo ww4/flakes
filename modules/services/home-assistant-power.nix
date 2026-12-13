@@ -95,15 +95,41 @@ let
   refossIp = "192.168.1.111";
   raw = "sensor.refoss_em16p";
 
-  # One fresh, signed request for all channels (see the header).
+  # ONE owner polls the device (the plan's one-owner-per-device rule):
+  # refoss-poll.service, every 15 s, writes the reply to `latest`. HA and
+  # the Prometheus export both read that file. Until 2026-12-13 HA and the
+  # exporter each polled on their own, collided, and a single failed poll
+  # (the device's Wi-Fi had 130-150 ms pings that night; curl exit 28/22,
+  # ~6 per 90 min) made EVERY power sensor unavailable for a cycle, which
+  # flooded HA's logbook (Chris saw it on the fridge door sensor).
+  stateDir = "/var/lib/refoss";
+  latest = "${stateDir}/latest.json";
+  staleAfter = 60; # s: HA calls the data unavailable only past this
+
+  # One request, retried with a FRESH messageId each try (the device drops
+  # a reused one, so curl's own --retry would just repeat the failure).
   refossPoll = pkgs.writeShellScript "refoss-poll" ''
+    set -u
+    for try in 1 2 3; do
+      mid=$(${pkgs.coreutils}/bin/head -c 16 /dev/urandom | ${pkgs.coreutils}/bin/md5sum | ${pkgs.coreutils}/bin/cut -c1-32)
+      ts=$(${pkgs.coreutils}/bin/date +%s)
+      sign=$(printf '%s' "$mid$ts" | ${pkgs.coreutils}/bin/md5sum | ${pkgs.coreutils}/bin/cut -c1-32)
+      if ${pkgs.curl}/bin/curl -sf -m 4 -H 'Content-Type: application/json' \
+          -d '{"header":{"from":"http://${refossIp}/config","messageId":"'"$mid"'","method":"GET","namespace":"Appliance.Control.ElectricityX","payloadVersion":1,"sign":"'"$sign"'","timestamp":'"$ts"',"triggerSrc":"HA","uuid":""},"payload":{"electricity":[{"channel":65535}]}}' \
+          http://${refossIp}/config; then
+        exit 0
+      fi
+      ${pkgs.coreutils}/bin/sleep 1
+    done
+    exit 1
+  '';
+
+  # What HA runs: the saved reply, if it is fresh.
+  refossRead = pkgs.writeShellScript "refoss-read" ''
     set -eu
-    mid=$(${pkgs.coreutils}/bin/head -c 16 /dev/urandom | ${pkgs.coreutils}/bin/md5sum | ${pkgs.coreutils}/bin/cut -c1-32)
-    ts=$(${pkgs.coreutils}/bin/date +%s)
-    sign=$(printf '%s' "$mid$ts" | ${pkgs.coreutils}/bin/md5sum | ${pkgs.coreutils}/bin/cut -c1-32)
-    exec ${pkgs.curl}/bin/curl -sf -m 8 -H 'Content-Type: application/json' \
-      -d '{"header":{"from":"http://${refossIp}/config","messageId":"'"$mid"'","method":"GET","namespace":"Appliance.Control.ElectricityX","payloadVersion":1,"sign":"'"$sign"'","timestamp":'"$ts"',"triggerSrc":"HA","uuid":""},"payload":{"electricity":[{"channel":65535}]}}' \
-      http://${refossIp}/config
+    age=$(( $(${pkgs.coreutils}/bin/date +%s) - $(${pkgs.coreutils}/bin/stat -c %Y ${latest}) ))
+    [ "$age" -le ${toString staleAfter} ]
+    exec ${pkgs.coreutils}/bin/cat ${latest}
   '';
 
   channel = port:
@@ -177,17 +203,24 @@ let
     "# TYPE refoss_up gauge",
     "refoss_up 1"
   '';
-  refossExport = pkgs.writeShellScript "refoss-export" ''
+  # The single poller: save the reply (atomically, for HA) and publish the
+  # metrics (atomically: one malformed .prom file makes node_exporter drop
+  # EVERY textfile metric; see internet-usage / qbit-seed-guard). A failed
+  # poll leaves `latest` alone (HA keeps the last reading until staleAfter)
+  # and publishes refoss_up 0, never stale watts that look current.
+  refossCycle = pkgs.writeShellScript "refoss-cycle" ''
     set -u
     out=${textfileDir}/refoss.prom
-    # Atomic publish: one malformed .prom file makes node_exporter drop EVERY
-    # textfile metric (see internet-usage / qbit-seed-guard).
     tmp=$(${pkgs.coreutils}/bin/mktemp "${textfileDir}/.refoss.prom.XXXXXX") || exit 0
-    if json=$(${refossPoll}) && printf '%s' "$json" \
-        | ${pkgs.jq}/bin/jq -r --argjson names '${builtins.toJSON portNames}' -f ${promJq} > "$tmp"; then
-      :
+    if json=$(${refossPoll}) \
+        && printf '%s' "$json" | ${pkgs.jq}/bin/jq -e '.payload.electricity | length > 0' >/dev/null; then
+      j=$(${pkgs.coreutils}/bin/mktemp "${stateDir}/.latest.XXXXXX")
+      printf '%s' "$json" > "$j"
+      ${pkgs.coreutils}/bin/chmod 0644 "$j"
+      ${pkgs.coreutils}/bin/mv -f "$j" ${latest}
+      printf '%s' "$json" | ${pkgs.jq}/bin/jq -r --argjson names '${builtins.toJSON portNames}' -f ${promJq} > "$tmp" \
+        || printf '# TYPE refoss_up gauge\nrefoss_up 0\n' > "$tmp"
     else
-      # Unreachable: say so, rather than leave stale watts looking current.
       printf '# TYPE refoss_up gauge\nrefoss_up 0\n' > "$tmp"
     fi
     ${pkgs.coreutils}/bin/chmod 0644 "$tmp"
@@ -311,15 +344,17 @@ in
     # deps (here jsonpath-python) only for extraComponents.
     services.home-assistant.extraComponents = [ "command_line" ];
 
-    # The profile metrics above, every 30 s (node_exporter is scraped every
-    # minute; 30 s keeps each scrape fresh). Root only because the textfile
-    # directory is root's, like the other writers there.
-    systemd.services.refoss-export = {
-      description = "Refoss EM16P: per-channel power, current, voltage and power factor for Prometheus";
+    # The single poller (see refossCycle), every 15 s. Root only because the
+    # textfile directory is root's, like the other writers there. The saved
+    # reply is world-readable: HA (user hass) reads it. It holds watts only.
+    systemd.services.refoss-poll = {
+      description = "Refoss EM16P: poll once, feed HA and Prometheus";
       serviceConfig = {
         Type = "oneshot";
-        ExecStart = refossExport;
+        ExecStart = refossCycle;
         User = "root";
+        StateDirectory = "refoss";
+        StateDirectoryMode = "0755";
         ProtectSystem = "strict";
         ReadWritePaths = [ textfileDir ];
         ProtectHome = true;
@@ -328,11 +363,11 @@ in
         RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
       };
     };
-    systemd.timers.refoss-export = {
+    systemd.timers.refoss-poll = {
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        OnBootSec = "1min";
-        OnUnitActiveSec = "30s";
+        OnBootSec = "30s";
+        OnUnitActiveSec = "15s";
         AccuracySec = "1s";
       };
     };
@@ -346,9 +381,9 @@ in
       sensor = {
         name = "Refoss EM16P";
         unique_id = "refoss_em16p";
-        command = "${refossPoll}";
+        command = "${refossRead}";
         scan_interval = 15;
-        command_timeout = 12;
+        command_timeout = 5;
         value_template = "{{ value_json.payload.electricity | count }}";
         json_attributes_path = "$.payload";
         json_attributes = [ "electricity" ];
