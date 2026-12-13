@@ -48,6 +48,7 @@
 #     dining freezers not running    warn  (no compressor run in 4 h; wake once
 #                                           tuned: see coldStorage below)
 #     kitchen fridge not running     warn  (same)
+#     kitchen fridge door open       warn  (light on 5 min; push only)
 #     power monitor offline          warn  (every power alert is blind then)
 # Long history: HA's Prometheus exporter, scraped every 15 s (the Refoss poll
 # rate) by home-assistant.nix.
@@ -143,10 +144,11 @@ let
 
   # Cold-storage watch: "no compressor run in N hours". ONE signal covers a
   # tripped breaker, an unplugged cord and a compressor that quit, because
-  # the Refoss reads an idle fridge or freezer as exactly 0 (it rounds small
-  # currents to zero: 2026-12-12, the kitchen fridge flipped 46 W -> 0 mA
-  # between polls). So "dead circuit" and "normal off-cycle" look the same
-  # for minutes on end; only a long gap means trouble. PR 589's 30-minute
+  # an idle fridge or freezer here draws NOTHING: they're all older
+  # mechanical units, no electronics (Chris, 2026-12-12), and the Refoss
+  # reads them as exactly 0 mA between compressor runs. So "dead circuit"
+  # and "normal off-cycle" look the same for minutes on end; only a long
+  # gap means trouble. PR 589's 30-minute
   # "circuit dead" alerts were wrong for that reason (a normal off-cycle
   # would have tripped them; the dining one could wake Chris) and were
   # switched off live, then removed here.
@@ -161,6 +163,20 @@ let
     { id = "dining_freezers"; label = "Dining freezers"; hours = 4; severity = "warn"; }
     { id = "kitchen_fridge"; label = "Kitchen fridge"; hours = 4; severity = "warn"; }
   ];
+
+  # Kitchen fridge door, from its incandescent light (Chris's idea,
+  # 2026-12-12). Measured on R7, which also feeds the microwave:
+  #   compressor alone         117-120 W   pf 0.73
+  #   fridge light, comp. off   46 W       pf 1.00
+  #   fridge light + compressor 162.5 W    pf 0.83   (+45 W)
+  #   microwave lamp + comp.    139.5 W    pf 0.78   (+21 W: door open)
+  #   microwave running        1,807 W     pf 0.90
+  # So the fridge light sits in one of two bands and the microwave's lamp in
+  # neither. The Refoss only refreshes every 4-8 s; the alert wants minutes.
+  # Freezers have no light: a lid left open needs "compressor ran far longer
+  # than usual" instead, once a week of data shows what usual is.
+  fridgeLightBands = [ [ 38 58 ] [ 150 178 ] ];
+  fridgeDoorMinutes = 5;
 
   # comin deploys restart HA and RESET `for:` timers, so each alert re-checks
   # at start and every 5 min.
@@ -274,6 +290,16 @@ in
             availability = "{{ has_value('sensor.house_power') }}";
           }
         ];
+        binary_sensor = [{
+          name = "Kitchen fridge door";
+          unique_id = "kitchen_fridge_door";
+          default_entity_id = "binary_sensor.kitchen_fridge_door";
+          device_class = "door";
+          state = "{% set w = states('sensor.kitchen_fridge_power') | float(0) %}{{ "
+            + lib.concatMapStringsSep " or " (b: "(${toString (builtins.elemAt b 0)} <= w <= ${toString (builtins.elemAt b 1)})") fridgeLightBands
+            + " }}";
+          availability = "{{ has_value('sensor.kitchen_fridge_power') }}";
+        }];
       }];
 
       "sensor power" =
@@ -284,6 +310,33 @@ in
       "automation power" =
         lib.concatMap notRunning coldStorage
         ++ [
+          {
+            # A push, never a call: someone is home if the door is open.
+            id = "power_kitchen_fridge_door_open";
+            alias = "Power: kitchen fridge door left open";
+            mode = "single";
+            triggers = [{ trigger = "state"; entity_id = "binary_sensor.kitchen_fridge_door"; to = "on"; for = "00:0${toString fridgeDoorMinutes}:00"; }] ++ recheck;
+            conditions = [{
+              condition = "template";
+              value_template = "{% set s = states.binary_sensor.kitchen_fridge_door %}{{ s is not none and s.state == 'on' and now() - s.last_changed > timedelta(minutes=${toString fridgeDoorMinutes}) }}";
+            }];
+            actions = [
+              (raise {
+                id = "kitchen-fridge-door-open";
+                severity = "warn";
+                title = "Kitchen fridge door open";
+                message = "The kitchen fridge light has been on for ${toString fridgeDoorMinutes} minutes. Is the door shut?";
+                ack_required = false;
+              })
+            ];
+          }
+          {
+            id = "power_kitchen_fridge_door_closed";
+            alias = "Power: kitchen fridge door closed";
+            mode = "single";
+            triggers = [{ trigger = "state"; entity_id = "binary_sensor.kitchen_fridge_door"; to = "off"; for = "00:00:30"; }];
+            actions = [ (clear "kitchen-fridge-door-open") ];
+          }
           {
             id = "power_monitor_offline";
             alias = "Power: monitor offline";
