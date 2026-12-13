@@ -152,6 +152,8 @@ in
     ./home-assistant-registry.nix
     # House alerts: rest_commands to the switchboard hook (push, then phone calls).
     ./home-assistant-alerts.nix
+    # Circuit power from the Refoss EM16P, and the freezer alerts it feeds.
+    ./home-assistant-power.nix
     "${nixpkgs-hass}/nixos/modules/services/home-automation/home-assistant.nix"
   ];
   disabledModules = [ "services/home-automation/home-assistant.nix" ];
@@ -247,7 +249,8 @@ in
     services.prometheus.scrapeConfigs = [{
       job_name = "home-assistant";
       metrics_path = "/api/prometheus";
-      scrape_interval = "60s";
+      # 15 s = the Refoss poll rate (home-assistant-power.nix).
+      scrape_interval = "15s";
       static_configs = [{ targets = [ "127.0.0.1:${toString port}" ]; }];
     }];
   };
