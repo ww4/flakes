@@ -145,6 +145,13 @@
   programs.firefox.enable = true;
   nixpkgs.config.allowUnfree = true;
 
+  # Google Chrome, Chris's browser of choice (unfree, hence allowUnfree above).
+  environment.systemPackages = [ pkgs.google-chrome ];
+  # Run Chromium-based apps as native Wayland clients under GNOME, not through
+  # XWayland. On this touchscreen that gives real touch events (pinch-zoom,
+  # touch scrolling), and makes the on-screen keyboard pop up in text fields.
+  environment.sessionVariables.NIXOS_OZONE_WL = "1";
+
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
   # The release this machine was INSTALLED with. Never change it.
