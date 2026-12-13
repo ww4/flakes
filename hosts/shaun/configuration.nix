@@ -102,6 +102,14 @@
         # screen would just mean typing a password on the touchscreen to get
         # back to the browser.
         "org/gnome/desktop/screensaver".lock-enabled = false;
+
+        # Blank the screen after an hour idle (GNOME default: 5 minutes).
+        # With no mouse or keyboard plugged in, mutter switches the built-in
+        # touchscreen OFF while the display is blanked (meta-input-mapper.c,
+        # input_mapper_power_save_mode_changed_cb), so a tap cannot wake it.
+        # Only the power button or a key does. Chris (2026-12-13): an hour,
+        # waking it once is fine, waking it repeatedly while cooking is not.
+        "org/gnome/desktop/session".idle-delay = lib.gvariant.mkUint32 3600;
       };
     }
   ];
@@ -158,7 +166,13 @@
   # Trade-off: saved passwords are protected only by file permissions on
   # ~/.config/google-chrome, which is what the auto-login keyring gave anyway.
   environment.systemPackages = [
-    (pkgs.google-chrome.override { commandLineArgs = "--password-store=basic"; })
+    # --wayland-text-input-version=3: GNOME (mutter) speaks only the v3 Wayland
+    # text-input protocol, and Chrome defaults to v1, so without this the
+    # on-screen keyboard never pops up for a tap in a Chrome text field.
+    # (NIXOS_OZONE_WL already adds --enable-wayland-ime.)
+    (pkgs.google-chrome.override {
+      commandLineArgs = "--password-store=basic --wayland-text-input-version=3";
+    })
   ];
   # Run Chromium-based apps as native Wayland clients under GNOME, not through
   # XWayland. On this touchscreen that gives real touch events (pinch-zoom,
