@@ -12,10 +12,13 @@
 #       the receiver's own Play_Info says Stop or Pause
 #   OPTICAL (the TV):
 #       the living-room Roku reports a sleeping power-mode (Suspend,
-#       DisplayOff, Ready). ASSUMED, untested: that the Roku is the only thing
-#       the TV plays through the stereo. Antenna TV or a console would read as
-#       "Roku asleep" while sound is playing.
-#   TUNER, CD, COAXIAL, LINE1-3: never touched (nothing to read).
+#       DisplayOff, Ready). The Roku is the only thing the TV plays through
+#       the stereo (Chris, 2026-12-14: "No, nothing else").
+#   TUNER, CD, COAXIAL, LINE1-3: not read (nothing to read); only the
+#       overnight cutoff below applies.
+#
+# Overnight cutoff: any input, standby whenever it is on between 02:00 and
+# 06:00 (Chris: "switch it off after 2am always, nobody is using it that late").
 #
 # Idle for 30 min straight -> standby. An unreachable receiver or Roku, or a
 # value not listed above, is "not idle", so a fault never turns it off.
@@ -31,6 +34,8 @@ let
   receiver = "http://192.168.1.61/YamahaRemoteControl/ctrl";
   roku = "http://192.168.1.89:8060";
   idleMinutes = 30;
+  nightStart = "02:00:00";
+  nightEnd = "06:00:00";
 
   networkInputs = {
     "NET RADIO" = "NET_RADIO";
@@ -132,6 +137,19 @@ in
         condition = "template";
         value_template = "{% set s = states.binary_sensor.stereo_idle %}{{ s is not none and s.state == 'on' and now() - s.last_changed > timedelta(minutes=${toString idleMinutes}) }}";
       }];
+      actions = [{ action = "rest_command.stereo_standby"; }];
+    }
+    {
+      # Every 5 min in the window, so it also catches a stereo switched on
+      # after 02:00 and survives an HA restart at 02:00.
+      id = "stereo_night_standby";
+      alias = "Stereo: standby overnight";
+      mode = "single";
+      triggers = [{ trigger = "time_pattern"; minutes = "/5"; }];
+      conditions = [
+        { condition = "time"; after = nightStart; before = nightEnd; }
+        { condition = "state"; entity_id = "sensor.stereo"; state = "On"; }
+      ];
       actions = [{ action = "rest_command.stereo_standby"; }];
     }];
   };
