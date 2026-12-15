@@ -19,6 +19,7 @@
   imports = [
     ./agent-access.nix # scoped `claude` agent login, same rules as wallace
     ./pin-unlock.nix   # PIN at the lock screen; `sudo set-pin`
+    ../../modules/services/ble-proxy.nix
   ];
 
   # --- Boot (systemd-boot, as the installer set it up) ---
@@ -128,9 +129,20 @@
   systemd.targets.hibernate.enable = false;
   systemd.targets.hybrid-sleep.enable = false;
 
-  # Bluetooth on (Intel AC 9560 combo card): needed for the Home Assistant
-  # listener later, and GNOME's Bluetooth panel.
+  # Bluetooth on (Intel AC 9560 combo card): GNOME's Bluetooth panel, and the
+  # Home Assistant proxy below.
   hardware.bluetooth.enable = true;
+
+  # Home Assistant Bluetooth proxy (2026-12-14). Chris decided 12-13 that this
+  # box becomes a permanent BLE listener for HA instead of buying a second
+  # ESP32. It sits on the kitchen's west wall, near the laundry room: a scan
+  # from here on 12-13 heard the laundry sensor at about -67 dBm, against
+  # -87 to -93 at the playroom ATOM. HA (gromit) connects over Tailscale.
+  services.ble-proxy = {
+    enable = true;
+    mac = "38:68:93:B7:5E:39";        # hci0, from `bluetoothctl show`
+    allowFrom = [ "100.82.117.116" ]; # gromit's tailnet address
+  };
 
   # --- Printing + audio (installer defaults) ---
   services.printing.enable = true;
