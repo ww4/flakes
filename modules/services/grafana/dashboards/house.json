@@ -19,7 +19,7 @@
       {
         "id": 1,
         "type": "timeseries",
-        "title": "House power by circuit",
+        "title": "House power: always-on loads at the bottom, loads that come and go on top",
         "gridPos": {
           "h": 12,
           "w": 24,
@@ -36,9 +36,171 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
-            "expr": "clamp_min(max by (circuit) (label_replace(homeassistant_sensor_power_w{entity=~\"sensor\\\\.(master_minisplit|living_room_minisplit|water_heater|dryer|stove|kettle|dishwasher|oven_outlet_right|island_outlets|kitchen_corner_outlets|pantry_counter_outlets|kitchen_fridge|dining_freezers|spare_clamp|master_bath_outlets|pc_closet|unmonitored)_power\"}, \"circuit\", \"$1\", \"friendly_name\", \"(.*) power\")), 0)",
-            "legendFormat": "{{circuit}}",
-            "refId": "A"
+            "refId": "L0",
+            "expr": "clamp_min(max(homeassistant_sensor_power_w{entity=\"sensor.unmonitored_power\"}), 0)",
+            "legendFormat": "Everything else"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L1",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.pc_closet_power\"})",
+            "legendFormat": "Network closet"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L2",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.kitchen_fridge_unit_power\"})",
+            "legendFormat": "Kitchen fridge"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L3",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.dining_freezers_power\"})",
+            "legendFormat": "Dining fridge + laundry freezer"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L4",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.dining_freezer_power\"})",
+            "legendFormat": "Dining freezer"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L5",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.master_bath_outlets_power\"})",
+            "legendFormat": "Master/bath + mudroom freezer"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L6",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.camper_power\"})",
+            "legendFormat": "Camper"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L7",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.master_minisplit_power\"})",
+            "legendFormat": "Master mini split"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L8",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.living_room_minisplit_power\"})",
+            "legendFormat": "Living room mini split"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L9",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.water_heater_power\"})",
+            "legendFormat": "Water heater"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L10",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.dishwasher_power\"})",
+            "legendFormat": "Dishwasher"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L11",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.washer_power\"})",
+            "legendFormat": "Washer"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L12",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.dryer_power\"})",
+            "legendFormat": "Dryer"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L13",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.stove_power\"})",
+            "legendFormat": "Stove and oven"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L14",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.microwave_power\"})",
+            "legendFormat": "Microwave"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L15",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.kettle_power\"})",
+            "legendFormat": "Kettle"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L16",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.oven_outlet_right_power\"})",
+            "legendFormat": "Griddle / range hood"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L17",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.island_outlets_power\"})",
+            "legendFormat": "Island outlets"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "refId": "L18",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.kitchen_corner_outlets_power\"})",
+            "legendFormat": "Kitchen corner outlets"
           }
         ],
         "fieldConfig": {
@@ -50,28 +212,320 @@
                 "mode": "normal",
                 "group": "A"
               },
-              "fillOpacity": 60,
-              "lineWidth": 1,
-              "showPoints": "never"
+              "fillOpacity": 90,
+              "gradientMode": "none",
+              "lineWidth": 0,
+              "lineInterpolation": "stepAfter",
+              "showPoints": "never",
+              "spanNulls": true
+            },
+            "color": {
+              "mode": "fixed"
             }
           },
-          "overrides": []
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Everything else"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#5c6370"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Network closet"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#4b6584"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Kitchen fridge"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#1e88e5"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Dining fridge + laundry freezer"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#42a5f5"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Dining freezer"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#90caf9"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Master/bath + mudroom freezer"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#5c6bc0"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Camper"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#7e57c2"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Master mini split"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#26a69a"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Living room mini split"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#66bb6a"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Water heater"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#ef5350"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Dishwasher"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#29b6f6"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Washer"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#4dd0e1"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Dryer"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#ff7043"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Stove and oven"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#ffa726"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Microwave"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#fdd835"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Kettle"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#ec407a"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Griddle / range hood"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#ab47bc"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Island outlets"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#8d6e63"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Kitchen corner outlets"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#bdbdbd"
+                  }
+                }
+              ]
+            }
+          ]
         },
         "options": {
           "legend": {
             "displayMode": "table",
             "placement": "right",
             "calcs": [
-              "last",
               "mean",
               "max"
             ],
-            "sortBy": "Mean",
+            "sortBy": "Max",
             "sortDesc": true
           },
           "tooltip": {
             "mode": "multi",
-            "sort": "desc"
+            "sort": "desc",
+            "hideZeros": true
           }
         }
       },
