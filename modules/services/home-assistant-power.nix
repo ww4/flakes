@@ -591,6 +591,35 @@ in
     }];
     services.home-assistant.config.recorder.exclude.entities = [ raw ];
 
+    # gromit's own CPU + RAM power (Chris, 2026-12-15: split the network
+    # closet clamp, C1, into gromit / drives / network gear). The CPU's RAPL
+    # energy counters (package, core, uncore, dram) are root-only since the
+    # 2020 PLATYPUS fix, so node_exporter's rapl collector has been failing
+    # (node_scrape_collector_success{collector="rapl"} 0). Let its group read
+    # them, nobody else. udev covers every boot; tmpfiles fixes the running
+    # one at deploy. RAPL counts the CPU package and DRAM only: the PSU's
+    # loss, the board, fans and drives are not in it.
+    services.udev.extraRules = ''
+      ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="${pkgs.coreutils}/bin/chgrp node-exporter /sys%p/energy_uj", RUN+="${pkgs.coreutils}/bin/chmod 0440 /sys%p/energy_uj"
+    '';
+    systemd.tmpfiles.rules = [ "z /sys/class/powercap/intel-rapl:*/energy_uj 0440 root node-exporter -" ];
+
+    # The same into HA, from Prometheus: watts over the last minute.
+    services.home-assistant.config.rest = [{
+      resource = "http://127.0.0.1:9090/api/v1/query";
+      params.query = "sum(rate(node_rapl_package_joules_total[1m])) + sum(rate(node_rapl_dram_joules_total[1m]))";
+      scan_interval = 30;
+      timeout = 5;
+      sensor = [{
+        name = "Gromit CPU and RAM power";
+        unique_id = "gromit_cpu_ram_power";
+        unit_of_measurement = "W";
+        device_class = "power";
+        state_class = "measurement";
+        value_template = "{{ (value_json.data.result[0].value[1] | float) | round(1) if value_json.data.result | count > 0 else none }}";
+      }];
+    }];
+
     services.home-assistant.config = {
       "template power" = [{
         sensor = map circuitSensor circuits ++ [
