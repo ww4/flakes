@@ -206,6 +206,18 @@ let
         style: row
         columns: 1
 
+      # ── House ── the house right now (Home Assistant), then 24 h graphs
+      # (Grafana over HA's Prometheus export). Added 2026-12-14.
+      House now:
+        tab: House
+        style: row
+        columns: 3
+        useEqualHeights: true
+      House graphs:
+        tab: House
+        style: row
+        columns: 1
+
       # Bookmark groups (bookmarks.yaml) need a tab for the same reason
       # service groups do — without one they are drawn on every tab.
       Code:
@@ -489,6 +501,12 @@ let
       height: 360px;
     }
 
+    /* House tab graphs (Grafana d-solo panels, dashboard uid "house"). */
+    #embed-house-power iframe,
+    #embed-house-temps iframe {
+      height: 360px;
+    }
+
     #embed-wx-strip iframe {
       height: 240px;
     }
@@ -516,6 +534,11 @@ let
       }
 
       #embed-temps iframe {
+        height: 300px;
+      }
+
+      #embed-house-power iframe,
+      #embed-house-temps iframe {
         height: 300px;
       }
 
@@ -953,8 +976,20 @@ let
             description: The house — temperatures, power, HVAC
             href: https://ha.rosemaryacres.com
             icon: home-assistant.png
-            # Link-only for now: Homepage's homeassistant widget needs a
-            # long-lived HA token in homepage's env, a separate credential.
+            widget:
+              type: homeassistant
+              # Through the ha vhost like the other https widgets: the
+              # container reaches the tailnet address, and HA's own port is
+              # not opened to the docker bridges.
+              url: https://ha.rosemaryacres.com
+              key: "{{HOMEPAGE_VAR_HASS_TOKEN}}"
+              custom:
+                - state: sensor.house_power
+                  label: House
+                  value: "{state} W"
+                - state: sensor.outdoors_thermometer_temperature
+                  label: Outside
+                  value: "{state} °F"
 
     # Bitcoin / Lightning. mempool has a native Homepage widget (fee + block
     # stats, no key). Alby Hub has no widget, so it's an href tile. bitcoind and
@@ -1100,6 +1135,104 @@ let
               name: Temps
               src: https://grafana.rosemaryacres.com/d-solo/gromit-temps/_?orgId=1&panelId=1&theme=dark&from=now-24h&to=now&refresh=1m&kiosk
               # See the embed-river note below: no h-[Npx] here.
+              classes: w-full
+              referrerPolicy: same-origin
+              allowScrolling: "no"
+
+    # The House tab (2026-12-14). Live numbers from Home Assistant's own
+    # widget, and two Grafana panels (dashboard uid "house", folder House,
+    # restored from grafana/dashboards/house.json). The HA token is the one
+    # the registry sync uses, written into /run/homepage/hass.env at
+    # container start (see preStart); Homepage keeps it server-side.
+    - House now:
+        - Power:
+            description: Whole house, from the Refoss panel monitor
+            href: https://ha.rosemaryacres.com/power-draft
+            icon: mdi-flash-#ffd54f
+            widget:
+              type: homeassistant
+              # Through the ha vhost like the other https widgets: the
+              # container reaches the tailnet address, and HA's own port is
+              # not opened to the docker bridges.
+              url: https://ha.rosemaryacres.com
+              key: "{{HOMEPAGE_VAR_HASS_TOKEN}}"
+              custom:
+                - state: sensor.house_power
+                  label: Now
+                  value: "{state} W"
+                - state: sensor.unmonitored_power
+                  label: Not on a clamp
+                  value: "{state} W"
+                - state: sensor.house_energy_today
+                  label: Today
+                  value: "{state} kWh"
+                - template: "{{ '$%.2f' | format(states('sensor.house_energy_today') | float(0) * 0.13) }}"
+                  label: Today at 13¢
+        - Temperatures:
+            description: Govee thermometers, via the BLE proxies
+            href: https://ha.rosemaryacres.com
+            icon: mdi-thermometer-#80cbc4
+            widget:
+              type: homeassistant
+              # Through the ha vhost like the other https widgets: the
+              # container reaches the tailnet address, and HA's own port is
+              # not opened to the docker bridges.
+              url: https://ha.rosemaryacres.com
+              key: "{{HOMEPAGE_VAR_HASS_TOKEN}}"
+              custom:
+                - state: sensor.outdoors_thermometer_temperature
+                  label: Outside
+                  value: "{state} °F"
+                - state: sensor.living_room_thermometer_temperature
+                  label: Living
+                  value: "{state} °F"
+                - state: sensor.master_bedroom_thermometer_temperature
+                  label: Master
+                  value: "{state} °F"
+                - state: sensor.laundry_thermometer_temperature
+                  label: Laundry
+                  value: "{state} °F"
+                - state: sensor.dining_fridge_thermometer_temperature
+                  label: Fridge
+                  value: "{state} °F"
+        - Running now:
+            description: Clamped circuits drawing over 100 W
+            href: https://ha.rosemaryacres.com/power-draft
+            icon: mdi-power-plug-#ce93d8
+            widget:
+              type: homeassistant
+              # Through the ha vhost like the other https widgets: the
+              # container reaches the tailnet address, and HA's own port is
+              # not opened to the docker bridges.
+              url: https://ha.rosemaryacres.com
+              key: "{{HOMEPAGE_VAR_HASS_TOKEN}}"
+              custom:
+                - template: "{% set ns = namespace(l=[]) %}{% for s in states.sensor if s.attributes.refoss_port is defined and s.state | float(0) > 100 %}{% set ns.l = ns.l + [s.name | replace(' power', ' ') | trim] %}{% endfor %}{{ ns.l | join(', ') if ns.l else 'nothing over 100 W' }}"
+                  label: Over 100 W
+
+    - House graphs:
+        - House power, last 24 h:
+            description: Stacked by circuit; the top edge is the whole house
+            href: https://grafana.rosemaryacres.com/d/house
+            icon: mdi-chart-areaspline-#ffd54f
+            id: embed-house-power
+            widget:
+              type: iframe
+              name: House power
+              src: https://grafana.rosemaryacres.com/d-solo/house/_?orgId=1&panelId=1&theme=dark&from=now-24h&to=now&refresh=1m&kiosk
+              # Height in customCss, keyed off `id` (see embed-river).
+              classes: w-full
+              referrerPolicy: same-origin
+              allowScrolling: "no"
+        - Temperatures, last 24 h:
+            description: Every Govee thermometer, °F
+            href: https://grafana.rosemaryacres.com/d/house
+            icon: mdi-chart-line-#80cbc4
+            id: embed-house-temps
+            widget:
+              type: iframe
+              name: House temperatures
+              src: https://grafana.rosemaryacres.com/d-solo/house/_?orgId=1&panelId=2&theme=dark&from=now-24h&to=now&refresh=1m&kiosk
               classes: w-full
               referrerPolicy: same-origin
               allowScrolling: "no"
@@ -1280,9 +1413,26 @@ in {
         echo "homepage: no TANDOOR_API_TOKEN in tandoor-api-token; Tandoor tile will 403" >&2
         : > /run/homepage/tandoor.env
       fi )
+    # Home Assistant token for the House tab and the Lab tile (see below).
+    tok=$(${pkgs.coreutils}/bin/tr -d ' \r\n' < ${config.sops.secrets."home-assistant-token".path} 2>/dev/null || true)
+    ( umask 077
+      if [ -n "$tok" ]; then
+        printf 'HOMEPAGE_VAR_HASS_TOKEN=%s\n' "$tok" > /run/homepage/hass.env
+      else
+        echo "homepage: home-assistant-token is empty or unreadable; HA tiles will fail" >&2
+        : > /run/homepage/hass.env
+      fi )
   '';
   # The env file is only read at container start; restart on rotation.
   sops.secrets."tandoor-api-token".restartUnits = [ "docker-homepage.service" ];
+
+  # Home Assistant widgets (House tab, Lab tile): the long-lived token the
+  # registry sync already uses (secrets/home-assistant-token.yaml, a bare
+  # token). Same shape as the Tandoor key above: written under /run at
+  # container start, an empty file and a log line if it is missing, so a
+  # broken secret costs three tiles, not the dashboard.
+  # The script lines live in the Tandoor preStart above (one definition).
+  sops.secrets."home-assistant-token".restartUnits = [ "docker-homepage.service" ];
 
   virtualisation.oci-containers = {
     backend = "docker";
@@ -1306,6 +1456,8 @@ in {
         config.sops.secrets."homepage-env".path
         # Must stay after homepage-env: it overrides the dead Tandoor key there.
         "/run/homepage/tandoor.env"
+        # The HA token for the House tab (preStart above).
+        "/run/homepage/hass.env"
         # ntfy subscriber credentials, generated by ntfy-provision (not sops,
         # not the nix store). Created empty by tmpfiles so a first boot cannot
         # fail on a missing file.
