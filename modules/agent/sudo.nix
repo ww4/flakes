@@ -55,6 +55,14 @@ in
         # node risks a multi-hour reindex (see the 2026-06-11 incident).
         { command = "${sw}/systemctl restart fulcrum";              options = nopw; }
         { command = "${sw}/systemctl restart mempool-cookie-sync";  options = nopw; }
+        # Pause the library radio DJ (added 2026-12-15, Chris: "go ahead"). It
+        # reads music off the fusion pool around the clock, so no pool drive
+        # is ever idle long enough for drive-standby to park it for a power
+        # measurement. Stop + start of this one unit only; the radio stream
+        # just goes quiet while it's stopped, and a comin deploy restarts it
+        # anyway (see comin-deploy-restarts-stopped-units).
+        { command = "${sw}/systemctl stop netradio-dj";             options = nopw; }
+        { command = "${sw}/systemctl start netradio-dj";            options = nopw; }
 
         # Hardlink completed downloads into the Jellyfin library. Needs root only
         # because fs.protected_hardlinks=1 forbids linking a file the agent
