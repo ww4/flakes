@@ -79,6 +79,12 @@ in
         # apps' access (2026-11-22), and the agent is who he asks.
         { command = "${sw}/minisplit-cloud";                       options = nopw; }
         { command = "${sw}/minisplit-cloud *";                     options = nopw; }
+        # The offline-DNS interception TEST (dns-intercept.nix, 2026-12-15).
+        # A fixed-purpose wrapper: builds/tears down the dnsx bridge, the :53
+        # interception and a self-restoring timed outage. Chris asked for it to
+        # be run with him on site; it carries the whole house's internet while up.
+        { command = "${sw}/dns-intercept";                          options = nopw; }
+        { command = "${sw}/dns-intercept *";                        options = nopw; }
 
         # --- Read-only container + firewall diagnostics (added 2026-07-06) ---
         # Evidence-driven (Chris asked the agent to request capabilities rather

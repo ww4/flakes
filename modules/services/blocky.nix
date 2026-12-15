@@ -51,8 +51,16 @@ let
   kindleFenceB = "192.168.50.128/26";
   kindleGateway = "192.168.50.1";
 
-  # Upstreams for everything that ISN'T a local override.
-  upstreams = [ "1.1.1.1" "9.9.9.9" ];
+  # Upstreams for everything that ISN'T a local override. DNS-over-TLS (853),
+  # not plain :53 (2026-12-15): when dns-intercept.nix answers the router's
+  # :53, Blocky's own lookups also leave through that router, and plain :53
+  # would be caught and handed straight back to Blocky — a loop. DoT is not
+  # intercepted. The `#name` is the certificate name to verify; tested live
+  # against both on blocky 0.29 before this change.
+  upstreams = [
+    "tcp-tls:1.1.1.1:853#cloudflare-dns.com"
+    "tcp-tls:9.9.9.9:853#dns.quad9.net"
+  ];
 
   # Prometheus metrics + REST API — loopback only (scraped by monitoring.nix).
   metricsAddr = "127.0.0.1:4000";
