@@ -64,7 +64,9 @@ let
         exit 4
       fi
       logger -t drive-standby "parking $id ($name) for a power measurement"
-      hd-idle -t "$name"
+      # hd-idle -t opens its argument as a path: a bare "sdk" fails with
+      # "open sdk: no such file or directory" (2026-12-15, D2 and D6).
+      hd-idle -t "$dev"
       echo "parked $id ($name) at $(date '+%H:%M:%S')"
     '';
   };
