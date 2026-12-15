@@ -544,6 +544,17 @@ in
           sampling_size = 2000;
         }];
 
+      # Today's house kWh (resets at midnight), for the Homepage House tab.
+      # sensor.house_energy is a running total since install.
+      utility_meter = {
+        house_energy_today = {
+          name = "House energy today";
+          unique_id = "house_energy_today";
+          source = "sensor.house_energy";
+          cycle = "daily";
+        };
+      };
+
       "automation power" =
         lib.concatMap notRunning coldStorage
         ++ [

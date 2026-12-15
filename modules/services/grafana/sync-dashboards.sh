@@ -8,6 +8,8 @@
 #
 #   sudo ./sync-dashboards.sh backup    # export live dashboards -> ./dashboards/<uid>.json
 #   sudo ./sync-dashboards.sh restore   # recreate them in Grafana from those files (DR)
+#   sudo ./sync-dashboards.sh restore house   # just ONE (dashboards/house.json);
+#                                             # leaves the others' live edits alone
 #
 # After `backup`, commit ./dashboards/*.json. `restore` recreates each in its
 # original folder, granting Viewer:View so the Homepage iframes load anonymously.
@@ -52,8 +54,11 @@ ensure_folder() {  # title -> stdout folderUid ("" = General); grants Viewer:Vie
 
 restore() {
   shopt -s nullglob
-  local n=0 ok=0 f
-  for f in "$DIR"/*.json; do
+  local n=0 ok=0 f only="${1:-}"
+  if [ -n "$only" ] && [ ! -f "$DIR/$only.json" ]; then
+    echo "no such dashboard file: $DIR/$only.json" >&2; exit 1
+  fi
+  for f in "$DIR"/${only:-*}.json; do
     local uid title fuid resp
     uid=$(basename "$f" .json)
     title=$(jq -r '.folderTitle // "General"' "$f")
@@ -75,6 +80,6 @@ restore() {
 
 case "${1:-}" in
   backup)  backup ;;
-  restore) restore ;;
-  *) echo "usage: sudo $0 {backup|restore}" >&2; exit 1 ;;
+  restore) restore "${2:-}" ;;
+  *) echo "usage: sudo $0 {backup|restore [uid]}" >&2; exit 1 ;;
 esac
