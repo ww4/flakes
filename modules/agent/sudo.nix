@@ -146,6 +146,14 @@ in
         # errors to the failing pool member). See services/smart-dump.nix.
         { command = "${sw}/smart-dump";                      options = nopw; }
 
+        # Park ONE idle pool or backup drive now, to measure what it draws on
+        # the network-closet clamp (Chris, 2026-12-15). Closed vocabulary: the
+        # only argument is a by-id name from a fixed list (fusion + backup
+        # members; never the SSD or NVMe), and it refuses a drive that had any
+        # I/O in the last 60 s. A parked drive spins up on the next access.
+        # See services/drive-standby.nix.
+        { command = "${sw}/drive-standby *";                 options = nopw; }
+
         # Label a device in the netwatch baseline (added 2026-08-19). Scoped to
         # the `accept` verb ONLY — not bare `netwatch`, which would also allow
         # triggering scans/reports as root. Pure curation: it sets a label and
