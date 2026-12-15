@@ -414,6 +414,45 @@ let
     sampling_size = 2000;
   };
 
+  # Appliances on NO clamp, picked out of "unmonitored" by signature.
+  #
+  # Toaster (Chris, 2026-12-15): a 4-slice, dual wattage, on L12 (kitchen
+  # double / living room TV wall, unclamped, right leg). Seen 07:48, 11:43
+  # and 12:07 that day: unmonitored +790 W for ~2 min, right main's power
+  # factor 0.92-0.93 -> 0.99-1.00 (a bare heating element). Both sides
+  # should be ~1.6 kW. Rule: unmonitored minus its 15-minute MEDIAN (the
+  # toaster is too short to move a median) lands in one of the bands, and
+  # the right main reads resistive. The blender and mixer share L12 but are
+  # motors (pf well under 1), so the pf test keeps them out.
+  rightMainPf = "((${chan "b1"}[0].factor) | float(0))";
+  detected = [
+    { id = "toaster"; name = "Toaster"; bands = [ [ 650 950 ] [ 1400 1800 ] ]; minPf = 0.97;
+      note = "L12, unclamped; one side ~790 W, both ~1.6 kW"; }
+  ];
+  unmonitoredMedianMinutes = 15;
+  detectedSensor = a: {
+    name = "${a.name} power";
+    unique_id = "detected_${a.id}_power";
+    default_entity_id = "sensor.${a.id}_power";
+    unit_of_measurement = "W";
+    device_class = "power";
+    state_class = "measurement";
+    availability = "{{ has_value('sensor.unmonitored_power') }}";
+    attributes = { detected_from = "sensor.unmonitored_power"; signature = a.note; };
+    state = "{% set d = (states('sensor.unmonitored_power') | float(0)) - (states('sensor.unmonitored_median') | float(0)) %}"
+      + "{{ (d if (" + lib.concatMapStringsSep " or " (b: "${toString (builtins.elemAt b 0)} <= d <= ${toString (builtins.elemAt b 1)}") a.bands
+      + ") and ${rightMainPf} >= ${toString a.minPf} else 0) | round(1) }}";
+  };
+  unmonitoredMedian = {
+    platform = "statistics";
+    name = "Unmonitored median";
+    unique_id = "unmonitored_median";
+    entity_id = "sensor.unmonitored_power";
+    state_characteristic = "median";
+    max_age = { minutes = unmonitoredMedianMinutes; };
+    sampling_size = 2000;
+  };
+
   # The dining-room fridge's own thermometer (the H5100 that was the
   # basement's, inside on the middle shelf since 2026-12-14 18:37; heard only
   # through shaun's BLE proxy). "Too warm" = it never got below fridgeTempMax
@@ -577,7 +616,7 @@ in
             state = "{{ (states('sensor.house_power') | float - (${sumOf (map (c: c.id) circuits)})) | round(1) }}";
             availability = "{{ has_value('sensor.house_power') }}";
           }
-          ] ++ lib.concatMap splitSensors splits ++ lib.concatMap pairSensors pairSplits ++ [
+          ] ++ lib.concatMap splitSensors splits ++ lib.concatMap pairSensors pairSplits ++ map detectedSensor detected ++ [
           {
             name = "Kitchen fridge compressor power";
             unique_id = "kitchen_fridge_compressor_power";
@@ -606,7 +645,8 @@ in
         ++ [ (energy "house" "House") ]
         ++ map splitEnergy (lib.concatMap (sp: [ sp.small sp.big ]) splits)
         ++ map splitEnergy (lib.concatMap (sp: [ sp.a sp.b ]) pairSplits)
-        ++ [ c2Baseline ]
+        ++ [ c2Baseline unmonitoredMedian ]
+        ++ map (a: (energy a.id a.name) // { unique_id = "detected_${a.id}_energy"; }) detected
         ++ map peakSensor coldStorage
         ++ [{
           platform = "statistics";
