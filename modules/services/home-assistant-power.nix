@@ -24,9 +24,12 @@
 #   A1 main, left lug        B1 main, right lug
 #   A2 L3  master mini split  B2 R4  dryer        (240 V)
 #   A3 L9  oven outlet R      B3 R6  stove        (240 V)
-#   A4 L15 spare fridge +     B4 R8  dishwasher
+#   A4 L15 dining fridge +    B4 R8  dishwasher
 #          laundry freezer
-#   A5 R7  fridge + microwave B5 R10 pantry counter
+#   A5 R7  fridge + microwave B5 R1  CAMPER feed ("Generator / RV"),
+#                             REVERSED arrow (odd row on a B port).
+#                             Was R10 pantry counter until 2026-12-14
+#                             (only the kitchen PC, ~17 W).
 #   A6 R13 kitchen corner     B6 R16 kettle       (240 V)
 #   C1 L4  PC closet          C4 R18 living room mini split (240 V)
 #   C2 L1  master + bath      C5 L6  water heater (240 V)
@@ -52,7 +55,7 @@
 #   sensor.<circuit>_energy   kWh, running total (Riemann sum of the above)
 #   sensor.house_power / _energy, sensor.unmonitored_power
 #   alerts (switchboard, see home-assistant-alerts.nix):
-#     spare fridge circuit dead      warn  (A4: nothing ran in 4 h)
+#     dining fridge circuit dead     warn  (A4: nothing ran in 4 h)
 #     kitchen fridge not running     warn  (no COMPRESSOR run in 4 h)
 #     dining freezer not running     warn  (C6: no run in 3 h)
 #     dining fridge too warm         warn  (its thermometer above 45 F for 30 min)
@@ -70,13 +73,13 @@ let
   circuits = [
     { port = "a2"; id = "master_minisplit"; name = "Master bedroom mini split"; breaker = "L3"; }
     { port = "a3"; id = "oven_outlet_right"; name = "Oven outlet (right)"; breaker = "L9"; }
-    { port = "a4"; id = "dining_freezers"; name = "Spare fridge and laundry freezer"; breaker = "L15"; }
+    { port = "a4"; id = "dining_freezers"; name = "Dining fridge and laundry freezer"; breaker = "L15"; }
     { port = "a5"; id = "kitchen_fridge"; name = "Kitchen fridge and microwave"; breaker = "R7"; }
     { port = "a6"; id = "kitchen_corner_outlets"; name = "Kitchen corner outlets"; breaker = "R13"; }
     { port = "b2"; id = "dryer"; name = "Dryer"; breaker = "R3-4"; mult = 2; }
     { port = "b3"; id = "stove"; name = "Stove"; breaker = "R5-6"; mult = 2; }
     { port = "b4"; id = "dishwasher"; name = "Dishwasher"; breaker = "R8"; }
-    { port = "b5"; id = "pantry_counter_outlets"; name = "Pantry counter outlets"; breaker = "R10"; }
+    { port = "b5"; id = "camper"; name = "Camper"; breaker = "R1"; what = "RV feed; heated by a 12K mini split until winterized"; }
     { port = "b6"; id = "kettle"; name = "Kettle"; breaker = "R15-16"; mult = 2; }
     { port = "c1"; id = "pc_closet"; name = "PC closet"; breaker = "L4"; }
     { port = "c2"; id = "master_bath_outlets"; name = "Master and bath outlets"; breaker = "L1"; what = "includes the mudroom freezer"; }
@@ -267,8 +270,8 @@ let
   # him). First-guess thresholds; tune them on that week.
   #
   # 2026-12-14 retune, from a day of data:
-  #   A4 (spare fridge + laundry freezer): the laundry freezer runs about
-  #     every 20 min, so this only catches a dead CIRCUIT. The spare fridge
+  #   A4 (dining fridge + laundry freezer): the laundry freezer runs about
+  #     every 20 min, so this only catches a dead CIRCUIT. The dining fridge
   #     itself runs 1-2.5 h then rests 4-6 h; its own watch is the thermometer
   #     inside it (fridgeTemp below).
   #   R7 kitchen fridge: watched through kitchen_fridge_compressor, not the
@@ -280,7 +283,7 @@ let
   #     circuit (a wash looks like a run). Drop this entry if C6 moves.
   runWatts = 40; # a compressor running draws well above this
   coldStorage = [
-    { id = "dining_freezers"; label = "Spare fridge circuit"; hours = 4; severity = "warn"; }
+    { id = "dining_freezers"; label = "Dining fridge circuit"; hours = 4; severity = "warn"; }
     { id = "kitchen_fridge"; label = "Kitchen fridge"; hours = 4; severity = "warn"; source = "kitchen_fridge_compressor"; }
     { id = "spare_clamp"; label = "Dining freezer"; hours = 3; severity = "warn"; }
   ];
@@ -292,7 +295,54 @@ let
   # lamp). Light alone (46 W) and the microwave running (1.8 kW) read 0.
   compressorBand = [ 90 200 ];
 
-  # The dining-room spare fridge's own thermometer (the H5100 that was the
+  # Appliances that share a clamp, split by signature (Chris, 2026-12-14:
+  # "I'd rather microwave just showed up as microwave"). One rule per shared
+  # circuit: a small steady appliance, plus a big one that only ever draws far
+  # above it. Below `above` W everything is the small one. Above it, the small
+  # one is HELD at its last reading (template `this.state`) and the big one is
+  # the rest. Approximate while both run; daily energy comes out close.
+  # Thresholds from a day of 15 s readings:
+  #   R7: fridge compressor 100-150 W, light +46 W, DEFROST HEATER 325-375 W
+  #       (~14 min a day), microwave 1,575-1,800 W  -> above 500
+  #   C6: dining freezer 100-150 W (pf ~0.95); washer agitate ~740 W, spin
+  #       ~520 W -> above 300. Drop this one if the spare clamp moves.
+  splits = [
+    { circuit = "kitchen_fridge"; above = 500;
+      small = { id = "kitchen_fridge_unit"; name = "Kitchen fridge"; };
+      big = { id = "microwave"; name = "Microwave"; }; }
+    { circuit = "spare_clamp"; above = 300;
+      small = { id = "dining_freezer"; name = "Dining freezer"; };
+      big = { id = "washer"; name = "Washer"; }; }
+  ];
+  splitSensors = sp:
+    let
+      w = "states('sensor.${sp.circuit}_power') | float(0)";
+      common = {
+        unit_of_measurement = "W";
+        device_class = "power";
+        state_class = "measurement";
+        availability = "{{ has_value('sensor.${sp.circuit}_power') }}";
+      };
+    in
+    [
+      (common // {
+        name = "${sp.small.name} power";
+        unique_id = "split_${sp.small.id}_power";
+        default_entity_id = "sensor.${sp.small.id}_power";
+        state = "{% set w = ${w} %}{{ ((this.state | float(0)) if w > ${toString sp.above} else w) | round(1) }}";
+        attributes.split_from = "sensor.${sp.circuit}_power";
+      })
+      (common // {
+        name = "${sp.big.name} power";
+        unique_id = "split_${sp.big.id}_power";
+        default_entity_id = "sensor.${sp.big.id}_power";
+        state = "{% set w = ${w} %}{{ ([w - (states('sensor.${sp.small.id}_power') | float(0)), 0] | max if w > ${toString sp.above} else 0) | round(1) }}";
+        attributes.split_from = "sensor.${sp.circuit}_power";
+      })
+    ];
+  splitEnergy = a: (energy a.id a.name) // { unique_id = "split_${a.id}_energy"; };
+
+  # The dining-room fridge's own thermometer (the H5100 that was the
   # basement's, inside on the middle shelf since 2026-12-14 18:37; heard only
   # through shaun's BLE proxy). "Too warm" = it never got below fridgeTempMax
   # for a whole fridgeTempMinutes: a 30-minute MINIMUM, so a door opening or
@@ -455,6 +505,7 @@ in
             state = "{{ (states('sensor.house_power') | float - (${sumOf (map (c: c.id) circuits)})) | round(1) }}";
             availability = "{{ has_value('sensor.house_power') }}";
           }
+          ] ++ lib.concatMap splitSensors splits ++ [
           {
             name = "Kitchen fridge compressor power";
             unique_id = "kitchen_fridge_compressor_power";
@@ -481,6 +532,7 @@ in
       "sensor power" =
         map (c: energy c.id c.name) circuits
         ++ [ (energy "house" "House") ]
+        ++ map splitEnergy (lib.concatMap (sp: [ sp.small sp.big ]) splits)
         ++ map peakSensor coldStorage
         ++ [{
           platform = "statistics";
