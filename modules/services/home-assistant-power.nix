@@ -24,11 +24,15 @@
 #   A1 main, left lug        B1 main, right lug
 #   A2 L3  master mini split  B2 R4  dryer        (240 V)
 #   A3 L9  oven outlet R      B3 R6  stove        (240 V)
-#   A4 L15 dining freezers    B4 R8  dishwasher
+#   A4 L15 spare fridge +     B4 R8  dishwasher
+#          laundry freezer
 #   A5 R7  fridge + microwave B5 R10 pantry counter
 #   A6 R13 kitchen corner     B6 R16 kettle       (240 V)
 #   C1 L4  PC closet          C4 R18 living room mini split (240 V)
-#   C2 L10 oven outlet L      C5 L6  water heater (240 V)
+#   C2 L1  master + bath      C5 L6  water heater (240 V)
+#          outlets, mudroom freezer. Moved from L10 (behind-oven left,
+#          read 0 W for its whole first day) 2026-12-14 18:08; L1 is an
+#          odd row on a C port, so its arrow is REVERSED.
 #   C3 L14 island             C6 SPARE clamp, moved around to find loads.
 #                                Rule: even row = normal arrow, odd row =
 #                                reversed (C is an even-leg port). Update
@@ -48,16 +52,17 @@
 #   sensor.<circuit>_energy   kWh, running total (Riemann sum of the above)
 #   sensor.house_power / _energy, sensor.unmonitored_power
 #   alerts (switchboard, see home-assistant-alerts.nix):
-#     dining freezers not running    warn  (no compressor run in 4 h; wake once
-#                                           tuned: see coldStorage below)
-#     kitchen fridge not running     warn  (same)
+#     spare fridge circuit dead      warn  (A4: nothing ran in 4 h)
+#     kitchen fridge not running     warn  (no COMPRESSOR run in 4 h)
+#     dining freezer not running     warn  (C6: no run in 3 h)
+#     dining fridge too warm         warn  (its thermometer above 45 F for 30 min)
 #     kitchen fridge door open       warn  (light on 5 min; push only)
 #     power monitor offline          warn  (every power alert is blind then)
 # Long history: HA's Prometheus exporter, scraped every 15 s (the Refoss poll
 # rate) by home-assistant.nix.
 #
 # Not here yet: cost per task (Owen Electric tariff x circuit energy), a
-# Grafana board, the mudroom freezer (is it on L1? the spare clamp will tell).
+# Grafana board.
 { config, lib, pkgs, ... }:
 
 let
@@ -65,7 +70,7 @@ let
   circuits = [
     { port = "a2"; id = "master_minisplit"; name = "Master bedroom mini split"; breaker = "L3"; }
     { port = "a3"; id = "oven_outlet_right"; name = "Oven outlet (right)"; breaker = "L9"; }
-    { port = "a4"; id = "dining_freezers"; name = "Dining freezers"; breaker = "L15"; }
+    { port = "a4"; id = "dining_freezers"; name = "Spare fridge and laundry freezer"; breaker = "L15"; }
     { port = "a5"; id = "kitchen_fridge"; name = "Kitchen fridge and microwave"; breaker = "R7"; }
     { port = "a6"; id = "kitchen_corner_outlets"; name = "Kitchen corner outlets"; breaker = "R13"; }
     { port = "b2"; id = "dryer"; name = "Dryer"; breaker = "R3-4"; mult = 2; }
@@ -74,7 +79,7 @@ let
     { port = "b5"; id = "pantry_counter_outlets"; name = "Pantry counter outlets"; breaker = "R10"; }
     { port = "b6"; id = "kettle"; name = "Kettle"; breaker = "R15-16"; mult = 2; }
     { port = "c1"; id = "pc_closet"; name = "PC closet"; breaker = "L4"; }
-    { port = "c2"; id = "oven_outlet_left"; name = "Oven outlet (left)"; breaker = "L10"; }
+    { port = "c2"; id = "master_bath_outlets"; name = "Master and bath outlets"; breaker = "L1"; what = "includes the mudroom freezer"; }
     { port = "c3"; id = "island_outlets"; name = "Island outlets"; breaker = "L14"; }
     { port = "c4"; id = "living_room_minisplit"; name = "Living room mini split"; breaker = "R17-18"; mult = 2; }
     { port = "c5"; id = "water_heater"; name = "Water heater"; breaker = "L6-7"; mult = 2; }
@@ -90,7 +95,10 @@ let
   #   2026-12-12 23:50-       R1 camper feed ("Generator / RV"), reversed
   #                           (odd row). Heated by a 12K mini split until it
   #                           is winterized.
-  spareAt = { breaker = "R1"; what = "camper feed"; };
+  #   2026-12-13 18:53-       L16 mudroom / north outer wall outlets, normal
+  #                           arrow (even row): the full DINING FREEZER (on an
+  #                           Inkbird, 0-1 F) and the washer.
+  spareAt = { breaker = "L16"; what = "dining freezer and washer"; };
 
   refossIp = "192.168.1.111";
   raw = "sensor.refoss_em16p";
@@ -257,11 +265,42 @@ let
   # the bigger risk until a week of data shows the longest healthy gap.
   # Then the dining trio can go to wake (Chris: a freezer failure may wake
   # him). First-guess thresholds; tune them on that week.
+  #
+  # 2026-12-14 retune, from a day of data:
+  #   A4 (spare fridge + laundry freezer): the laundry freezer runs about
+  #     every 20 min, so this only catches a dead CIRCUIT. The spare fridge
+  #     itself runs 1-2.5 h then rests 4-6 h; its own watch is the thermometer
+  #     inside it (fridgeTemp below).
+  #   R7 kitchen fridge: watched through kitchen_fridge_compressor, not the
+  #     raw circuit. The fridge LIGHT alone is 46 W, above runWatts, so on the
+  #     raw circuit every door opening counted as a "run" and would hide a dead
+  #     compressor; the microwave (1.8 kW) did the same.
+  #   C6 dining freezer: Inkbird at 0-1 F, runs 10-14 min every 30-35 min;
+  #     longest healthy gap 25 min, so 3 h is wide. The washer shares the
+  #     circuit (a wash looks like a run). Drop this entry if C6 moves.
   runWatts = 40; # a compressor running draws well above this
   coldStorage = [
-    { id = "dining_freezers"; label = "Dining freezers"; hours = 4; severity = "warn"; }
-    { id = "kitchen_fridge"; label = "Kitchen fridge"; hours = 4; severity = "warn"; }
+    { id = "dining_freezers"; label = "Spare fridge circuit"; hours = 4; severity = "warn"; }
+    { id = "kitchen_fridge"; label = "Kitchen fridge"; hours = 4; severity = "warn"; source = "kitchen_fridge_compressor"; }
+    { id = "spare_clamp"; label = "Dining freezer"; hours = 3; severity = "warn"; }
   ];
+  # The sensor a watch reads: sensor.<source>_power, default the circuit's.
+  srcOf = s: "sensor.${s.source or s.id}_power";
+
+  # Kitchen fridge compressor alone: R7 counts only inside the compressor's
+  # band (117-120 W alone, ~162 W with the light, ~140 W with the microwave's
+  # lamp). Light alone (46 W) and the microwave running (1.8 kW) read 0.
+  compressorBand = [ 90 200 ];
+
+  # The dining-room spare fridge's own thermometer (the H5100 that was the
+  # basement's, inside on the middle shelf since 2026-12-14 18:37; heard only
+  # through shaun's BLE proxy). "Too warm" = it never got below fridgeTempMax
+  # for a whole fridgeTempMinutes: a 30-minute MINIMUM, so a door opening or
+  # the warm end of a normal cycle can't trip it. First guess at the line;
+  # tune once a few full cycles show the normal range.
+  fridgeTemp = "sensor.dining_fridge_thermometer_temperature";
+  fridgeTempMax = 45;
+  fridgeTempMinutes = 30;
 
   # Kitchen fridge door, from its incandescent light (Chris's idea,
   # 2026-12-12). Measured on R7, which also feeds the microwave:
@@ -293,7 +332,7 @@ let
     platform = "statistics";
     name = "${s.label} peak";
     unique_id = "${s.id}_peak";
-    entity_id = "sensor.${s.id}_power";
+    entity_id = srcOf s;
     state_characteristic = "value_max";
     max_age = { hours = s.hours; };
     sampling_size = 2000;
@@ -320,7 +359,7 @@ let
             id = alertId;
             inherit (s) severity;
             title = "${s.label}: no compressor run in ${toString s.hours} h";
-            message = "The ${s.label} circuit hasn't gone above ${toString runWatts} W in ${toString s.hours} hours. Tripped breaker, unplugged, or a compressor that stopped.";
+            message = "${s.label}: nothing above ${toString runWatts} W in ${toString s.hours} hours. Tripped breaker, unplugged, or a compressor that stopped.";
             ack_required = true;
             escalate_after_min = 30;
             repeat_every_min = 60;
@@ -332,7 +371,7 @@ let
         id = "power_${s.id}_running_again";
         alias = "Power: ${s.label} running again";
         mode = "single";
-        triggers = [{ trigger = "numeric_state"; entity_id = "sensor.${s.id}_power"; above = runWatts; for = "00:02:00"; }];
+        triggers = [{ trigger = "numeric_state"; entity_id = srcOf s; above = runWatts; for = "00:02:00"; }];
         actions = [ (clear alertId) ];
       }
     ];
@@ -416,6 +455,16 @@ in
             state = "{{ (states('sensor.house_power') | float - (${sumOf (map (c: c.id) circuits)})) | round(1) }}";
             availability = "{{ has_value('sensor.house_power') }}";
           }
+          {
+            name = "Kitchen fridge compressor power";
+            unique_id = "kitchen_fridge_compressor_power";
+            default_entity_id = "sensor.kitchen_fridge_compressor_power";
+            unit_of_measurement = "W";
+            device_class = "power";
+            state_class = "measurement";
+            state = "{% set w = states('sensor.kitchen_fridge_power') | float(0) %}{{ w if ${toString (builtins.elemAt compressorBand 0)} <= w <= ${toString (builtins.elemAt compressorBand 1)} else 0 }}";
+            availability = "{{ has_value('sensor.kitchen_fridge_power') }}";
+          }
         ];
         binary_sensor = [{
           name = "Kitchen fridge door";
@@ -432,7 +481,16 @@ in
       "sensor power" =
         map (c: energy c.id c.name) circuits
         ++ [ (energy "house" "House") ]
-        ++ map peakSensor coldStorage;
+        ++ map peakSensor coldStorage
+        ++ [{
+          platform = "statistics";
+          name = "Dining fridge minimum";
+          unique_id = "dining_fridge_minimum";
+          entity_id = fridgeTemp;
+          state_characteristic = "value_min";
+          max_age = { minutes = fridgeTempMinutes; };
+          sampling_size = 2000;
+        }];
 
       "automation power" =
         lib.concatMap notRunning coldStorage
@@ -463,6 +521,37 @@ in
             mode = "single";
             triggers = [{ trigger = "state"; entity_id = "binary_sensor.kitchen_fridge_door"; to = "off"; for = "00:00:30"; }];
             actions = [ (clear "kitchen-fridge-door-open") ];
+          }
+          {
+            # Push only (warn): a fridge warms over hours, and the line is a
+            # first guess until a few cycles of data are in.
+            id = "dining_fridge_too_warm";
+            alias = "Dining fridge too warm";
+            mode = "single";
+            triggers = [{ trigger = "numeric_state"; entity_id = "sensor.dining_fridge_minimum"; above = fridgeTempMax; }] ++ recheck;
+            conditions = [{
+              condition = "template";
+              value_template = "{{ has_value('sensor.dining_fridge_minimum') and states('sensor.dining_fridge_minimum') | float > ${toString fridgeTempMax} and (state_attr('sensor.dining_fridge_minimum', 'age_coverage_ratio') or 0) > 0.8 }}";
+            }];
+            actions = [
+              (raise {
+                id = "dining-fridge-too-warm";
+                severity = "warn";
+                title = "Dining fridge too warm";
+                message = "The dining-room fridge hasn't been below ${toString fridgeTempMax} F for ${toString fridgeTempMinutes} minutes (now {{ states('${fridgeTemp}') }} F). Check the door, then whether the compressor is running.";
+                ack_required = true;
+                escalate_after_min = 60;
+                repeat_every_min = 120;
+                max_calls = 1;
+              })
+            ];
+          }
+          {
+            id = "dining_fridge_cold_again";
+            alias = "Dining fridge cold again";
+            mode = "single";
+            triggers = [{ trigger = "numeric_state"; entity_id = fridgeTemp; below = fridgeTempMax - 3; for = "00:10:00"; }];
+            actions = [ (clear "dining-fridge-too-warm") ];
           }
           {
             id = "power_monitor_offline";
