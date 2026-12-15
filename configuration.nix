@@ -106,6 +106,7 @@ let hm = homelab-modules.nixosModules; in
     hm.mirror-drift-watch                   # alerts when a GitHub push-mirror stops tracking Forgejo (pairs in values)
     hm.drive-temps                          # smartctl temp+SMART exporter; spin-down-safe (ids in values)
     ./modules/services/drive-spindown.nix   # park the idle backup-pool USB drives (cooling) — pairs with drive-temps
+    ./modules/services/drive-standby.nix    # park ONE idle pool/backup drive on demand (power measurement)
     hm.smart-dump                           # read-only FULL SMART dump to agent-readable files (wrapper, NOT raw smartctl)
     ./modules/services/riverwatch.nix
     hm.alertmanager-ntfy                    # webhook shim: alertmanager JSON -> ntfy
