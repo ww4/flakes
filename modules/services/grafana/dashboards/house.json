@@ -1,0 +1,193 @@
+{
+  "folderTitle": "House",
+  "dashboard": {
+    "id": null,
+    "uid": "house",
+    "title": "House",
+    "tags": [
+      "home-assistant",
+      "power"
+    ],
+    "timezone": "browser",
+    "refresh": "1m",
+    "schemaVersion": 39,
+    "time": {
+      "from": "now-24h",
+      "to": "now"
+    },
+    "panels": [
+      {
+        "id": 1,
+        "type": "timeseries",
+        "title": "House power by circuit",
+        "gridPos": {
+          "h": 12,
+          "w": 24,
+          "x": 0,
+          "y": 0
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "clamp_min(max by (circuit) (label_replace(homeassistant_sensor_power_w{entity=~\"sensor\\\\.(master_minisplit|living_room_minisplit|water_heater|dryer|stove|kettle|dishwasher|oven_outlet_right|island_outlets|kitchen_corner_outlets|pantry_counter_outlets|kitchen_fridge|dining_freezers|spare_clamp|master_bath_outlets|pc_closet|unmonitored)_power\"}, \"circuit\", \"$1\", \"friendly_name\", \"(.*) power\")), 0)",
+            "legendFormat": "{{circuit}}",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "watt",
+            "min": 0,
+            "custom": {
+              "stacking": {
+                "mode": "normal",
+                "group": "A"
+              },
+              "fillOpacity": 60,
+              "lineWidth": 1,
+              "showPoints": "never"
+            }
+          },
+          "overrides": []
+        },
+        "options": {
+          "legend": {
+            "displayMode": "table",
+            "placement": "right",
+            "calcs": [
+              "last",
+              "mean",
+              "max"
+            ],
+            "sortBy": "Mean",
+            "sortDesc": true
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "desc"
+          }
+        }
+      },
+      {
+        "id": 2,
+        "type": "timeseries",
+        "title": "Temperatures",
+        "gridPos": {
+          "h": 12,
+          "w": 24,
+          "x": 0,
+          "y": 12
+        },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "PBFA97CFB590B2093"
+        },
+        "targets": [
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
+            "expr": "max by (room) (label_replace(homeassistant_sensor_temperature_celsius{entity=~\"sensor\\\\.(outdoors|living_room|master_bedroom|laundry|dining_fridge)_thermometer_temperature\"}, \"room\", \"$1\", \"entity\", \"sensor\\\\.(.*)_thermometer_temperature\")) * 9 / 5 + 32",
+            "legendFormat": "{{room}}",
+            "refId": "A"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "fahrenheit",
+            "decimals": 1,
+            "custom": {
+              "lineWidth": 2,
+              "showPoints": "never"
+            }
+          },
+          "overrides": [
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "outdoors"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Outside"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "living_room"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Living room"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "master_bedroom"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Master bedroom"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "laundry"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Laundry"
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "dining_fridge"
+              },
+              "properties": [
+                {
+                  "id": "displayName",
+                  "value": "Dining fridge"
+                }
+              ]
+            }
+          ]
+        },
+        "options": {
+          "legend": {
+            "displayMode": "table",
+            "placement": "right",
+            "calcs": [
+              "last",
+              "min",
+              "max"
+            ]
+          },
+          "tooltip": {
+            "mode": "multi",
+            "sort": "desc"
+          }
+        }
+      }
+    ]
+  }
+}
