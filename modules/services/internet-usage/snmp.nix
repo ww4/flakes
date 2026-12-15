@@ -46,6 +46,8 @@ let
   exporterPort = 9116;
 
   ifXTable = "1.3.6.1.2.1.31.1.1.1";
+  pethMain = "1.3.6.1.2.1.105.1.3.1.1"; # pethMainPseEntry
+  pethPort = "1.3.6.1.2.1.105.1.1.1"; # pethPsePortEntry
   lookups = [
     { labels = [ "ifIndex" ]; labelname = "ifName";  oid = "${ifXTable}.1";  type = "DisplayString"; }
     { labels = [ "ifIndex" ]; labelname = "ifAlias"; oid = "${ifXTable}.18"; type = "DisplayString"; }
@@ -101,6 +103,23 @@ let
           (metric "ifOperStatus"  "1.3.6.1.2.1.2.2.1.8" "gauge" "Operational status: 1 up, 2 down, 7 lowerLayerDown.")
         ];
       };
+      # PoE (Chris, 2026-12-15: split the network closet clamp). Standard
+      # POWER-ETHERNET-MIB (RFC 3621), its own module and job so a switch that
+      # doesn't answer it can't break the internet counters. The only PoE load
+      # is the IoT AP on port 3, so the PSE's total consumption IS the AP.
+      # Per-port watts aren't in this MIB; per-port detection status is.
+      # Untested before deploy (the community is only readable by root).
+      modules.poe = {
+        timeout = "5s";
+        retries = 1;
+        walk = [ "${pethMain}" "${pethPort}.6" ];
+        metrics = [
+          { name = "pethMainPsePower"; oid = "${pethMain}.2"; type = "gauge"; help = "PoE budget, watts."; indexes = [{ labelname = "pseGroup"; type = "gauge"; }]; }
+          { name = "pethMainPseOperStatus"; oid = "${pethMain}.3"; type = "gauge"; help = "1 on, 2 off, 3 faulty."; indexes = [{ labelname = "pseGroup"; type = "gauge"; }]; }
+          { name = "pethMainPseConsumptionPower"; oid = "${pethMain}.4"; type = "gauge"; help = "PoE power being delivered, watts."; indexes = [{ labelname = "pseGroup"; type = "gauge"; }]; }
+          { name = "pethPsePortDetectionStatus"; oid = "${pethPort}.6"; type = "gauge"; help = "1 disabled, 2 searching, 3 deliveringPower, 4 fault, 5 test, 6 otherFault."; indexes = [{ labelname = "pseGroup"; type = "gauge"; } { labelname = "psePort"; type = "gauge"; }]; }
+        ];
+      };
   };
 in
 {
@@ -147,6 +166,22 @@ in
     scrape_timeout = "20s";
     metrics_path = "/snmp";
     params = { module = [ "if_hc" ]; auth = [ "house_v2" ]; };
+    static_configs = [{
+      targets = [ switchAddr ];
+      labels.device = "house-switch";
+    }];
+    relabel_configs = [
+      { source_labels = [ "__address__" ]; target_label = "__param_target"; }
+      { source_labels = [ "__param_target" ]; target_label = "instance"; }
+      { target_label = "__address__"; replacement = "127.0.0.1:${toString exporterPort}"; }
+    ];
+  }
+  {
+    job_name = "snmp-house-switch-poe";
+    scrape_interval = "1m";
+    scrape_timeout = "20s";
+    metrics_path = "/snmp";
+    params = { module = [ "poe" ]; auth = [ "house_v2" ]; };
     static_configs = [{
       targets = [ switchAddr ];
       labels.device = "house-switch";

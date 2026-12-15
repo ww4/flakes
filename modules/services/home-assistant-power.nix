@@ -618,6 +618,22 @@ in
         state_class = "measurement";
         value_template = "{{ (value_json.data.result[0].value[1] | float) | round(1) if value_json.data.result | count > 0 else none }}";
       }];
+    }
+    {
+      # The IoT AP on the house switch's PoE (its only PoE load), from the
+      # switch over SNMP (internet-usage/snmp.nix, job snmp-house-switch-poe).
+      resource = "http://127.0.0.1:9090/api/v1/query";
+      params.query = "max(pethMainPseConsumptionPower)";
+      scan_interval = 60;
+      timeout = 5;
+      sensor = [{
+        name = "IoT AP PoE power";
+        unique_id = "iot_ap_poe_power";
+        unit_of_measurement = "W";
+        device_class = "power";
+        state_class = "measurement";
+        value_template = "{{ (value_json.data.result[0].value[1] | float) | round(1) if value_json.data.result | count > 0 else none }}";
+      }];
     }];
 
     services.home-assistant.config = {
