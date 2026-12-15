@@ -83,6 +83,11 @@ let
   port = 8123;
   hassDir = config.services.home-assistant.configDir;
 
+  # The nixos-26.11 package set HA comes from (see "Package" in the header).
+  # Custom components must come from the SAME set, so they are built against
+  # HA's own Python.
+  hassPkgs = import nixpkgs-hass { inherit (pkgs.stdenv.hostPlatform) system; };
+
   # HA's web-server settings live in .storage/http since 2026.11 (store v3:
   # {stable, pending, yaml_migration_done}; components/http/config.py). Edit
   # that file before HA starts rather than going through the UI/API: an API
@@ -171,9 +176,16 @@ in
   config = {
     services.home-assistant = {
       enable = true;
-      package = (import nixpkgs-hass {
-        inherit (pkgs.stdenv.hostPlatform) system;
-      }).home-assistant;
+      package = hassPkgs.home-assistant;
+      # Tuya Local (make-all/tuya-local): the living-room Turbro LL12k23 mini
+      # split, LOCALLY (its cloud is cut, see modules/services/minisplit.nix).
+      # Added 2026-12-14 so HA gets a climate entity. The device itself is added
+      # through the UI config flow (IP, device id, local key, protocol 3.5), so
+      # the local key lives in HA's .storage, not in this repo.
+      # ⚠️ Tuya modules often take ONE local client at a time, and this one
+      # holds a persistent connection: the `minisplit` CLI, its DP logger and
+      # homelab-mcp's minisplit tools may lose the unit while HA has it.
+      customComponents = [ hassPkgs.home-assistant-custom-components.tuya_local ];
       extraComponents = [
         # what onboarding and the default UI need (nixpkgs' recommended set)
         "default_config"
