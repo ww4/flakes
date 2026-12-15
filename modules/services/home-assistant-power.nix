@@ -82,7 +82,7 @@ let
     { port = "b5"; id = "camper"; name = "Camper"; breaker = "R1"; what = "RV feed; heated by a 12K mini split until winterized"; }
     { port = "b6"; id = "kettle"; name = "Kettle"; breaker = "R15-16"; mult = 2; }
     { port = "c1"; id = "pc_closet"; name = "PC closet"; breaker = "L4"; }
-    { port = "c2"; id = "master_bath_outlets"; name = "Master and bath outlets"; breaker = "L1"; what = "includes the mudroom freezer"; }
+    { port = "c2"; id = "master_bath_outlets"; name = "Mudroom freezer and master/bath outlets"; breaker = "L1"; what = "master wall + bath outlets and the mudroom freezer"; }
     { port = "c3"; id = "island_outlets"; name = "Island outlets"; breaker = "L14"; }
     { port = "c4"; id = "living_room_minisplit"; name = "Living room mini split"; breaker = "R17-18"; mult = 2; }
     { port = "c5"; id = "water_heater"; name = "Water heater"; breaker = "L6-7"; mult = 2; }
@@ -342,6 +342,78 @@ let
     ];
   splitEnergy = a: (energy a.id a.name) // { unique_id = "split_${a.id}_energy"; };
 
+  # Two more shared clamps, split so each appliance gets its own tile and
+  # energy (Chris, 2026-12-15). Neither fits the threshold rule above.
+  #
+  # A4, dining fridge + laundry freezer: both compressors draw about the same
+  # watts, so they part by POWER FACTOR instead. A day of 30 s readings
+  # (2026-12-14/15), clusters:
+  #   60-79 W  pf 0.55-0.60  laundry freezer alone (18-20 min on/off)
+  #   80-99 W  pf 0.75       dining fridge alone (pf 0.93 when it ran nonstop)
+  #   150-170 W pf 0.65-0.70 both
+  #   ~350 W  pf ~1.0        the fridge's defrost heater; ~420 W with the freezer
+  # Below 125 W one compressor runs: pf under 0.68 says the freezer. Above,
+  # both run and the freezer is booked at its typical ~70 W.
+  a4pf = "((${chan "a4"}[0].factor) | float(1))";
+  laundryFreezerTypical = 70;
+  laundryFreezerPfMax = 0.68;
+  laundryFreezerState = "{% set w = states('sensor.dining_freezers_power') | float(0) %}{% set pf = ${a4pf} %}"
+    + "{{ (0 if w < 30 else (w if pf < ${toString laundryFreezerPfMax} else 0) if w < 125"
+    + " else ${toString laundryFreezerTypical} if w < 250 or w > 395 else 0) | round(1) }}";
+
+  # C2, mudroom freezer + master/bath outlets: the outlets idle at 11-15 W
+  # (43 W with a light on); the freezer adds 86-100 W for 11-15 min about
+  # every 45 min. The outlets' level is C2's MINIMUM over the last hour (the
+  # freezer is always off for part of an hour), and the freezer is what sits
+  # 50-200 W above it. Bigger than that (a hair dryer, the freezer's 1.4 kW
+  # start surge) goes to the outlets and the freezer holds its last reading.
+  c2BaseMinutes = 60;
+  mudroomFreezerState = "{% set w = states('sensor.master_bath_outlets_power') | float(0) %}"
+    + "{% set d = w - (states('sensor.master_bath_outlets_baseline') | float(w)) %}"
+    + "{{ (d if 50 <= d <= 200 else (this.state | float(0)) if d > 200 else 0) | round(1) }}";
+
+  pairSplits = [
+    { circuit = "dining_freezers";
+      a = { id = "laundry_freezer"; name = "Laundry freezer"; state = laundryFreezerState; };
+      b = { id = "dining_fridge"; name = "Dining fridge"; }; }
+    { circuit = "master_bath_outlets";
+      a = { id = "mudroom_freezer"; name = "Mudroom freezer"; state = mudroomFreezerState; };
+      b = { id = "master_bath_outlets_only"; name = "Master and bath outlets"; }; }
+  ];
+  pairSensors = sp:
+    let
+      common = {
+        unit_of_measurement = "W";
+        device_class = "power";
+        state_class = "measurement";
+        availability = "{{ has_value('sensor.${sp.circuit}_power') }}";
+        attributes.split_from = "sensor.${sp.circuit}_power";
+      };
+    in
+    [
+      (common // {
+        name = "${sp.a.name} power";
+        unique_id = "split_${sp.a.id}_power";
+        default_entity_id = "sensor.${sp.a.id}_power";
+        state = sp.a.state;
+      })
+      (common // {
+        name = "${sp.b.name} power";
+        unique_id = "split_${sp.b.id}_power";
+        default_entity_id = "sensor.${sp.b.id}_power";
+        state = "{{ ([(states('sensor.${sp.circuit}_power') | float(0)) - (states('sensor.${sp.a.id}_power') | float(0)), 0] | max) | round(1) }}";
+      })
+    ];
+  c2Baseline = {
+    platform = "statistics";
+    name = "Master bath outlets baseline";
+    unique_id = "master_bath_outlets_baseline";
+    entity_id = "sensor.master_bath_outlets_power";
+    state_characteristic = "value_min";
+    max_age = { minutes = c2BaseMinutes; };
+    sampling_size = 2000;
+  };
+
   # The dining-room fridge's own thermometer (the H5100 that was the
   # basement's, inside on the middle shelf since 2026-12-14 18:37; heard only
   # through shaun's BLE proxy). "Too warm" = it never got below fridgeTempMax
@@ -505,7 +577,7 @@ in
             state = "{{ (states('sensor.house_power') | float - (${sumOf (map (c: c.id) circuits)})) | round(1) }}";
             availability = "{{ has_value('sensor.house_power') }}";
           }
-          ] ++ lib.concatMap splitSensors splits ++ [
+          ] ++ lib.concatMap splitSensors splits ++ lib.concatMap pairSensors pairSplits ++ [
           {
             name = "Kitchen fridge compressor power";
             unique_id = "kitchen_fridge_compressor_power";
@@ -533,6 +605,8 @@ in
         map (c: energy c.id c.name) circuits
         ++ [ (energy "house" "House") ]
         ++ map splitEnergy (lib.concatMap (sp: [ sp.small sp.big ]) splits)
+        ++ map splitEnergy (lib.concatMap (sp: [ sp.a sp.b ]) pairSplits)
+        ++ [ c2Baseline ]
         ++ map peakSensor coldStorage
         ++ [{
           platform = "statistics";
