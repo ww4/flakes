@@ -105,8 +105,8 @@
       "name": "Thermometer"
     },
     "playroom-thermometer": {
-      "area": "Playroom",
-      "entityPrefix": "playroom_thermometer",
+      "area": "Laundry",
+      "entityPrefix": "laundry_thermometer",
       "mac": "C8:0B:86:06:77:44",
       "name": "Thermometer"
     }
