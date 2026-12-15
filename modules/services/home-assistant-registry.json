@@ -80,11 +80,11 @@
     "unit_system": "us_customary"
   },
   "devices": {
-    "basement-thermometer": {
-      "area": "Basement",
-      "entityPrefix": "basement_thermometer",
+    "dining-fridge-thermometer": {
+      "area": "Dining Room",
+      "entityPrefix": "dining_fridge_thermometer",
       "mac": "C8:0B:86:06:5D:19",
-      "name": "Thermometer"
+      "name": "Fridge thermometer"
     },
     "living-room-thermometer": {
       "area": "Living Room",
