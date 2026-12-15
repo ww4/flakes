@@ -1212,7 +1212,7 @@ let
 
     - House graphs:
         - House power, last 24 h:
-            description: Stacked by circuit; the top edge is the whole house
+            description: Always-on loads at the bottom, loads that come and go on top; the top edge is the whole house
             href: https://grafana.rosemaryacres.com/d/house
             icon: mdi-chart-areaspline-#ffd54f
             id: embed-house-power
