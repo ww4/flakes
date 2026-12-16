@@ -30,6 +30,8 @@ let
   root = "/var/lib/openfumes";
   current = "${root}/current";
   node = lib.getExe pkgs.nodejs_22;
+  # What the relay runs with; its module does not expose the file.
+  relayConfig = (pkgs.formats.json { }).generate "strfry.json" config.services.strfry.settings;
 
   # Public half of SCORER_SECRET_KEY in secrets/openfumes-env.yaml. The relay
   # takes price and points events from this key only. Change both together.
@@ -120,6 +122,39 @@ in
       SystemCallArchitectures = "native";
       SystemCallFilter = [ "@system-service" "~@privileged" ];
     };
+  };
+
+  # --- backup -------------------------------------------------------------
+  # Copies that are safe to restore from, for restic to pick up at 02:30
+  # (homelab.backup.paths). A plain copy of the live databases could catch them
+  # half written. The signed events cannot be recreated: without them every
+  # price, point and unpaid pledge is gone. Restoring: docs/runbook.md in
+  # ww4/openfumes.
+  systemd.services.openfumes-backup = {
+    description = "OpenFumes — copy the relay and scorer databases";
+    startAt = "02:10";
+    path = [ pkgs.sqlite config.services.strfry.package ];
+    serviceConfig = {
+      Type = "oneshot";
+      UMask = "0077";
+      StateDirectory = "openfumes-backup";
+      StateDirectoryMode = "0700";
+    };
+    script = ''
+      set -euo pipefail
+      cd /var/lib/openfumes-backup
+      db=/var/lib/private/openfumes-scorer/scorer.sqlite
+      [ -f "$db" ] || { echo "no scorer database at $db" >&2; exit 1; }
+      rm -f scorer.sqlite.tmp
+      sqlite3 "$db" ".timeout 10000" ".backup scorer.sqlite.tmp"
+      [ "$(sqlite3 scorer.sqlite.tmp 'PRAGMA integrity_check')" = ok ]
+      mv scorer.sqlite.tmp scorer.sqlite
+
+      strfry --config=${relayConfig} export > events.jsonl.tmp
+      [ -s events.jsonl.tmp ] || { echo "the relay exported nothing" >&2; exit 1; }
+      mv events.jsonl.tmp events.jsonl
+      echo "$(wc -l < events.jsonl) events, $(stat -c %s scorer.sqlite) byte scorer database"
+    '';
   };
 
   # A new release restarts both users of it, so the agent needs no sudo.
