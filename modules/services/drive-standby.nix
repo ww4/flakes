@@ -99,8 +99,14 @@ let
             split($0, a, ": "); proc = a[1]; sub(/\([0-9]+\)$/, "", proc)
             path = substr($0, index($0, "/"))
             if (path !~ /^\/(mnt\/(fusion|primary|backup)|data)\//) next
-            n = split(path, p, "/"); top = "/" p[2] "/" p[3] (n > 4 ? "/" p[4] : "")
-            c[proc "\t" top]++
+            # Down to the title (/mnt/primary/D1/TV Shows/<show>), never the
+            # file. First run (12-16) showed only the mergerfs daemon at
+            # drive level: FUSE callers are invisible to fanotify, so the
+            # DIRECTORY is the only clue to which app is reading.
+            n = split(path, p, "/"); k = (n - 1 < 6 ? n - 1 : 6); top = ""
+            for (i = 2; i <= k; i++) top = top "/" p[i]
+            ev = substr(a[2], 1, index(a[2], " ") - 1)
+            c[proc "\t" ev "\t" top]++
           }
           END { for (k in c) printf "%7d  %s\n", c[k], k }' \
         | sort -rn | awk 'NR <= 40'
