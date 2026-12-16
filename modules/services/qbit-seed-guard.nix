@@ -90,6 +90,17 @@ let
   # time, not hardcoded: if that preference changes, the policy follows it
   # instead of silently never firing again.
   retireHeadroom = 20;   # keep this many slots free below max_active_torrents
+  # Chris, 2026-12-16: "Just stop everything that's satisfied ... let's just
+  # throttle back." Seed ONLY what still owes a tracker time: every torrent
+  # that owes nothing is retired, not just enough to get under the cap. Why:
+  # the pool drives can only spin down when nothing is seeding from them, and
+  # the seeding wasn't earning anything — 208 private torrents (3.0 TB) had
+  # uploaded 763 GB in total, none at even 0.05x their size a day; the big
+  # uploaders were public torrents, which build no ratio. He accepted the
+  # account-wide ratio risk (Seedpool 1:1, SeedCore 0.40) and will revisit
+  # if warnings come. The 252 satisfied torrents were stopped by hand the
+  # same day; this keeps newly satisfied ones from accumulating.
+  retireAllSatisfied = true;
   maxRetirePerRun = 10;  # bound, so a classification bug cannot mass-stop
 
   # ── Hit-and-run rules, per tracker ──────────────────────────────────────
@@ -472,7 +483,7 @@ ${pathMapCases}          esac
       if ! [ "$cap" -gt 0 ] 2>/dev/null; then
         echo "could not read max_active_torrents — skipping retirement this run"
       else
-        retire_target=$(( cap - ${toString retireHeadroom} ))
+        retire_target=${if retireAllSatisfied then "0" else "$(( cap - ${toString retireHeadroom} ))"}
         if [ "$n_nonstopped" -le "$retire_target" ]; then
           echo "active population $n_nonstopped is within target $retire_target (cap $cap) — nothing to retire"
         elif [ "$pool_ok" -eq 0 ]; then
