@@ -513,7 +513,10 @@ let
   # the warm end of a normal cycle can't trip it. First guess at the line;
   # tune once a few full cycles show the normal range.
   fridgeTemp = "sensor.dining_fridge_thermometer_temperature";
-  fridgeTempMax = 45;
+  # 46, not 45 (Chris, 2026-12-16): with the worn cold control the fridge
+  # peaks about 46 F before the compressor starts; alerts at 45 were noise.
+  # Revisit once the ITC-1000 (arriving 12-20) holds it near 37 F.
+  fridgeTempMax = 46;
   fridgeTempMinutes = 30;
 
   # Kitchen fridge door, from its incandescent light (Chris's idea,
