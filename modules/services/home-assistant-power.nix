@@ -453,6 +453,53 @@ let
     sampling_size = 2000;
   };
 
+  # The network closet clamp (C1, L4) split into what's on it (Chris,
+  # 2026-12-15). Measured that day, Wallace off, closet ~150 W:
+  #   fan          ~20 W  off 17:40:22 / on 17:41:24, steps ~-28 / +25 W
+  #   lamp          4 W   too small to see; Chris's figure (on-step +3-5)
+  #   IoT AP        3.5 W UniFi app "PoE in Use 3.2/45 W" + the switch's loss
+  #   switch        6 W   estimate (spec max 15 W excl. PoE)
+  #   backup drives 6.5 W each while spinning: four hd-idle parks dropped C1
+  #                 ~26 W in all (13:51 and earlier that day)
+  #   pool drives   6 W each x 6, estimate: parking D1/D2 gave no clear step
+  #                 (the USB bridges may ignore it); D3-D5 never go idle
+  #   gromit        the rest (~75-80 W). Includes WALLACE whenever it is on
+  #                 (~153 W idle); nothing here knows Wallace's state yet.
+  # The fan is assumed ON. An A/B test on whether it's still needed in
+  # winter is planned (Chris); change closetFanOn if it goes.
+  backupModel = "WDC_WD60EDAZ-11U78B0";
+  backupDriveWatts = 6.5;
+  closetFanOn = true;
+  closetFixed = [
+    { id = "closet_fan"; name = "Closet fan"; watts = if closetFanOn then 20 else 0; }
+    { id = "closet_lamp"; name = "Closet lamp"; watts = 4; }
+    { id = "house_switch"; name = "House switch"; watts = 6; }
+    { id = "iot_ap"; name = "IoT access point"; watts = 3.5; }
+    { id = "pool_drives"; name = "Pool drives"; watts = 36; }
+  ];
+  closetSensor = id: name: state: {
+    name = "${name} power";
+    unique_id = "closet_${id}_power";
+    default_entity_id = "sensor.${id}_power";
+    unit_of_measurement = "W";
+    device_class = "power";
+    state_class = "measurement";
+    availability = "{{ has_value('sensor.pc_closet_power') }}";
+    attributes.part_of = "sensor.pc_closet_power";
+    inherit state;
+  };
+  backupState = "{{ ((states('sensor.backup_drives_spinning') | int(0)) * ${toString backupDriveWatts}) | round(1) }}";
+  closetSensors =
+    map (p: closetSensor p.id p.name "{{ ${toString p.watts} }}") closetFixed
+    ++ [
+      (closetSensor "backup_drives" "Backup drives" backupState)
+      (closetSensor "gromit" "Gromit" ("{{ ([(states('sensor.pc_closet_power') | float(0))"
+        + lib.concatMapStrings (p: " - (states('sensor.${p}_power') | float(0))") ((map (p: p.id) closetFixed) ++ [ "backup_drives" ])
+        + ", 0] | max) | round(1) }}"))
+    ];
+  closetEnergy = map (p: (energy p.id p.name) // { unique_id = "closet_${p.id}_energy"; })
+    (closetFixed ++ [ { id = "backup_drives"; name = "Backup drives"; } { id = "gromit"; name = "Gromit"; } ]);
+
   # The dining-room fridge's own thermometer (the H5100 that was the
   # basement's, inside on the middle shelf since 2026-12-14 18:37; heard only
   # through shaun's BLE proxy). "Too warm" = it never got below fridgeTempMax
@@ -620,19 +667,22 @@ in
       }];
     }
     {
-      # The IoT AP on the house switch's PoE (its only PoE load), from the
-      # switch over SNMP (internet-usage/snmp.nix, job snmp-house-switch-poe).
+      # How many of the four backup drives are spinning: a drive with any
+      # block I/O in the last 10 min (drive-spindown parks them after 10 min
+      # idle). Picked by model, not sdX (letters drift). Checked against
+      # hd-idle's own spunDown log on 2026-12-15: 4 at 13:45/13:50, 0 at
+      # 13:55/14:05 (it parked them 13:51-13:52), 2 at 18:55 (sdh, sdj).
+      # (The PoE reading from PR 614 is gone: the switch answers SNMP but
+      # has no POWER-ETHERNET-MIB. The AP's 3.2 W came from the UniFi app.)
       resource = "http://127.0.0.1:9090/api/v1/query";
-      params.query = "max(pethMainPseConsumptionPower)";
+      params.query = "count((increase(node_disk_reads_completed_total[10m]) + increase(node_disk_writes_completed_total[10m])) > 0 and on(device) node_disk_info{model=\"${backupModel}\"}) or vector(0)";
       scan_interval = 60;
       timeout = 5;
       sensor = [{
-        name = "IoT AP PoE power";
-        unique_id = "iot_ap_poe_power";
-        unit_of_measurement = "W";
-        device_class = "power";
+        name = "Backup drives spinning";
+        unique_id = "backup_drives_spinning";
         state_class = "measurement";
-        value_template = "{{ (value_json.data.result[0].value[1] | float) | round(1) if value_json.data.result | count > 0 else none }}";
+        value_template = "{{ (value_json.data.result[0].value[1] | int) if value_json.data.result | count > 0 else none }}";
       }];
     }];
 
@@ -661,7 +711,7 @@ in
             state = "{{ (states('sensor.house_power') | float - (${sumOf (map (c: c.id) circuits)})) | round(1) }}";
             availability = "{{ has_value('sensor.house_power') }}";
           }
-          ] ++ lib.concatMap splitSensors splits ++ lib.concatMap pairSensors pairSplits ++ map detectedSensor detected ++ [
+          ] ++ lib.concatMap splitSensors splits ++ lib.concatMap pairSensors pairSplits ++ map detectedSensor detected ++ closetSensors ++ [
           {
             name = "Kitchen fridge compressor power";
             unique_id = "kitchen_fridge_compressor_power";
@@ -692,6 +742,7 @@ in
         ++ map splitEnergy (lib.concatMap (sp: [ sp.a sp.b ]) pairSplits)
         ++ [ c2Baseline unmonitoredMedian ]
         ++ map (a: (energy a.id a.name) // { unique_id = "detected_${a.id}_energy"; }) detected
+        ++ closetEnergy
         ++ map peakSensor coldStorage
         ++ [{
           platform = "statistics";
