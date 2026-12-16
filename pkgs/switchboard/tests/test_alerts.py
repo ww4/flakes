@@ -245,3 +245,112 @@ def test_http_routes_and_dialplan_ack(tmp_path: Path) -> None:
     assert res[5][0] == 404
     assert res[6][0] == 400
     assert res[7][0] == 200
+
+
+# --- call outcomes: spooling is not ringing (2026-12-07 live test) ---
+
+class SpoolRig(Rig):
+    """call() returns a call-file Path, as outbound.call_and_say does; the test
+    plays Asterisk by archiving it into outgoing_done with a Status line."""
+
+    def __init__(self, tmp: Path, **kw) -> None:
+        super().__init__(tmp, asterisk_outgoing=tmp / "spool" / "outgoing", asterisk_staging=None, **kw)
+        self.s.asterisk_outgoing_done.mkdir(parents=True)
+        self.files: list[Path] = []
+
+    async def call(self, settings, text, channel, alert_id):
+        await super().call(settings, text, channel, alert_id)
+        p = settings.asterisk_outgoing / f"switchboard-{len(self.files)}.call"
+        self.files.append(p)
+        return p
+
+    def asterisk_finishes(self, n: int, status: str, at: float) -> None:
+        done = self.s.asterisk_outgoing_done / self.files[n].name
+        done.write_text(f"Channel: PJSIP/101\nArchive: yes\nStatus: {status}\n")
+        import os
+        os.utime(done, (at, at))
+
+
+def test_call_that_never_got_through_is_pushed(tmp_path: Path) -> None:
+    r = SpoolRig(tmp_path)
+    r.raise_(NOON, escalate_after_min=0, max_calls=1)
+    r.tick(NOON)
+    assert alerts.load(r.s, "freezer").calls[0]["outcome"] is None
+    r.tick(NOON + 30)
+    assert not any("FAILED" in t for _, t in r.pushes)    # still in progress
+    r.asterisk_finishes(0, "Failed", NOON + 210)
+    out = r.tick(NOON + 215)
+    assert any("DID NOT GET THROUGH" in line for line in out)
+    assert ("wake", "Alert call FAILED: Mudroom freezer warming") in r.pushes
+    assert alerts.load(r.s, "freezer").calls[0]["outcome"] == "failed"
+
+
+def test_nobody_acknowledged_waits_for_the_call_to_end(tmp_path: Path) -> None:
+    # The live failure: spooled, the first attempt failed, Asterisk's retry rang
+    # 61 s later -- the spool-time clock said "nobody acknowledged" mid-call.
+    r = SpoolRig(tmp_path)
+    r.raise_(NOON, escalate_after_min=0, max_calls=1)
+    r.tick(NOON)
+    r.tick(NOON + 90)                                      # old verdict time
+    assert not alerts.load(r.s, "freezer").exhausted       # call still in progress
+    r.asterisk_finishes(0, "Completed", NOON + 67)         # answered on the retry
+    r.tick(NOON + 100)
+    assert not alerts.load(r.s, "freezer").exhausted       # grace for the 1 after it ended
+    r.tick(NOON + 67 + 90)
+    a = alerts.load(r.s, "freezer")
+    assert a.exhausted and a.calls[0]["outcome"] == "answered"
+    assert ("wake", "Nobody acknowledged: Mudroom freezer warming") in r.pushes
+    assert not any("FAILED" in t for _, t in r.pushes)
+
+
+def test_missing_archive_does_not_hang_the_clock(tmp_path: Path) -> None:
+    r = SpoolRig(tmp_path)
+    r.raise_(NOON, escalate_after_min=0, max_calls=1)
+    r.tick(NOON)
+    r.tick(NOON + 200)
+    assert not alerts.load(r.s, "freezer").exhausted
+    r.tick(NOON + alerts.CALL_WINDOW_S + 1)                # outcome now "unknown"
+    r.tick(NOON + alerts.CALL_WINDOW_S + 1 + 90)
+    a = alerts.load(r.s, "freezer")
+    assert a.exhausted and a.calls[0]["outcome"] == "unknown"
+
+
+def test_ack_mid_call_suppresses_the_failed_push(tmp_path: Path) -> None:
+    r = SpoolRig(tmp_path)
+    r.raise_(NOON, escalate_after_min=0, max_calls=1)
+    r.tick(NOON)
+    asyncio.run(alerts.acknowledge(r.s, "freezer", "Home Assistant", NOON + 20))
+    r.asterisk_finishes(0, "Failed", NOON + 60)
+    r.tick(NOON + 70)
+    assert not any("FAILED" in t for _, t in r.pushes)
+
+
+def test_alert_call_files_are_archived() -> None:
+    from switchboard import outbound
+    assert "Archive: yes" in outbound.call_file("PJSIP/101", Path("/x"), alert_id="freezer")
+    assert "Archive" not in outbound.call_file("PJSIP/101", Path("/x"))
+
+
+def test_spool_stages_for_asterisk_and_returns_the_spool_path(tmp_path: Path) -> None:
+    from switchboard import outbound
+    s = Settings(state_dir=tmp_path, asterisk_outgoing=tmp_path / "outgoing",
+                 asterisk_staging=tmp_path / "staging")
+    s.asterisk_outgoing.mkdir()
+    s.asterisk_staging.mkdir()
+    p = outbound.spool(s, "Channel: PJSIP/101\n")
+    assert p.parent == s.asterisk_outgoing and not p.exists()          # Asterisk's copy, made later
+    assert (s.asterisk_staging / p.name).read_text() == "Channel: PJSIP/101\n"
+    assert not list(s.asterisk_outgoing.iterdir())
+    # no staging dir: straight into the spool, as before
+    s2 = Settings(state_dir=tmp_path, asterisk_outgoing=tmp_path / "outgoing", asterisk_staging=None)
+    assert outbound.spool(s2, "x").exists()
+
+
+def test_ack_withdraws_the_queued_call_file(tmp_path: Path) -> None:
+    r = SpoolRig(tmp_path)
+    r.s.asterisk_outgoing.mkdir(parents=True)
+    r.raise_(NOON, escalate_after_min=0, max_calls=1)
+    r.tick(NOON)
+    r.files[0].write_text("Channel: PJSIP/101\n")                      # Asterisk still holds it (retries pending)
+    asyncio.run(alerts.acknowledge(r.s, "freezer", "phone (pressed 1)", NOON + 17))
+    assert not r.files[0].exists()
