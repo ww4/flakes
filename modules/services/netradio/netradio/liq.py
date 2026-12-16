@@ -120,12 +120,22 @@ end
 #
 # mksafe so a dropout is silence rather than a dead output — the stream belongs
 # to somebody else and will go away sometimes.
+#
+# The INPUT is on-demand too (2026-12-16). `start=false` on the output alone was
+# not enough: input.http starts by default, so both relays fetched and decoded
+# their outside AAC streams around the clock with nobody listening — ~15% of a
+# core for Liquidsoap all day on gromit, plus the download. Now the input starts
+# when the output does and stops with it; mksafe covers the second or two of
+# silence while it connects.
 def relay(mount, name, stream) =
-  s = mksafe(input.http(stream))
-  output.icecast(%mp3(bitrate=128), id=mount, start=false,
-                 host="127.0.0.1", port={port}, password=password,
-                 mount="/" ^ mount ^ ".mp3", name=name, genre=name,
-                 description="Internet radio", public=false, s)
+  inp = input.http(start=false, stream)
+  s = mksafe(inp)
+  o = output.icecast(%mp3(bitrate=128), id=mount, start=false,
+                     host="127.0.0.1", port={port}, password=password,
+                     mount="/" ^ mount ^ ".mp3", name=name, genre=name,
+                     description="Internet radio", public=false, s)
+  o.on_start(synchronous=true, fun () -> inp.start())
+  o.on_stop(synchronous=true, fun () -> inp.stop())
 end
 
 '''
