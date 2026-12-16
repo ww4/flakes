@@ -37,19 +37,32 @@ let
   # dipLo/dipHi: the valve-reversal dip; abortBelow: lower means a shutoff
   # (-1 = never); ramp: s from dip to >600 W; window: s from dip to the
   # second dip.
+  # peak: the log also needs a recovery above this many W within 300 s of
+  # the second dip (0 = no check). dipMax: the live light needs the circuit
+  # to climb out of the dip within this many s (9999 = no check).
+  # The CAMPER split (Chris, 2026-12-15; on B5 with ~26 W of camper
+  # electronics) short-cycles every ~25 min: heating -> 26 W idle for ~4 min
+  # -> restart, which the Costway-style rule alone matched 41 times in a
+  # day. Its defrost dips to ~30-45 W for only ~1 min and ends in a
+  # 1.18-1.26 kW recovery, so the peak and dipMax checks separate them:
+  # 12-15 18:40, 20:28, 21:46, 23:05. The peak check also passes all four
+  # Costway cycles (recoveries 1.19-1.27 kW).
   units = [
     { id = "living_room"; name = "Living room"; power = "sensor.living_room_minisplit_power";
-      dipLo = 60; dipHi = 250; abortBelow = 50; ramp = 180; window = 600; }
+      dipLo = 60; dipHi = 250; abortBelow = 50; ramp = 180; window = 600; peak = 0; dipMax = 9999; }
     { id = "master"; name = "Master"; power = "sensor.master_minisplit_power";
-      dipLo = 0; dipHi = 150; abortBelow = -1; ramp = 300; window = 720; }
+      dipLo = 0; dipHi = 150; abortBelow = -1; ramp = 300; window = 720; peak = 1000; dipMax = 9999; }
+    { id = "camper"; name = "Camper"; power = "sensor.camper_power";
+      dipLo = 0; dipHi = 150; abortBelow = -1; ramp = 300; window = 900; peak = 1000; dipMax = 90; }
   ];
 
   detect = pkgs.writeText "defrost.awk" ''
     { t = $1; v = $2 }
+    st == 4 { if (v > pk) pk = v; if (t - d2 >= 300) { if (pk >= peak) print d1, d2 - d1; st = 0; hs = 0 }; next }
     st == 0 { if (v > 500) { if (!hs) hs = t } else hs = 0; if (hs && t - hs >= 60) st = 1; next }
     st == 1 { if (v < dhi && v >= dlo) { st = 2; d1 = t } else if (v < dlo) { st = 0; hs = 0 }; next }
     st == 2 { if (v < abort) { st = 0; hs = 0 } else if (v > 600 && t - d1 <= ramp) st = 3; else if (t - d1 > ramp) { st = 0; hs = 0 }; next }
-    st == 3 { if (v < dhi) { if (t - d1 <= win) print d1, t - d1; st = 0; hs = 0 } else if (t - d1 > win) { st = 0; hs = 0 }; next }
+    st == 3 { if (v < dhi) { if (t - d1 <= win) { if (peak > 0) { st = 4; d2 = t; pk = 0 } else { print d1, t - d1; st = 0; hs = 0 } } else { st = 0; hs = 0 } } else if (t - d1 > win) { st = 0; hs = 0 }; next }
   '';
 
   scanUnit = u: ''
@@ -71,7 +84,7 @@ let
     done
     sort -n -u "$tmp" \
       | awk -v dlo=${toString u.dipLo} -v dhi=${toString u.dipHi} -v abort=${toString u.abortBelow} \
-            -v ramp=${toString u.ramp} -v win=${toString u.window} -f ${detect} \
+            -v ramp=${toString u.ramp} -v win=${toString u.window} -v peak=${toString u.peak} -f ${detect} \
       | while read -r start dur; do
           [ "$start" -gt "$newest" ] || continue
           out=$(curl -sf --max-time 10 "${prom}/query" --data-urlencode 'query=${outdoor}' --data-urlencode "time=$start" \
@@ -111,13 +124,26 @@ let
   #   last_high  last time the circuit drew >500 W (heating)
   #   dip_at     a dip into the unit's band within 60 s of heating; cleared
   #              while defrosting
-  #   on         >600 W within `ramp` s of that dip; off at the next dip
+  #   held       the circuit was still in the dip band >=15 s after dip_at
+  #              (a real valve reversal, not a passing sample)
+  #   rose_at    first time it climbed back out of the band
+  #   on         >600 W within `ramp` s of a held dip, out of the dip within
+  #              dipMax s, and >10 min since the last light went off (the
+  #              Costway and camper recover from their second dip with a
+  #              ramp that would otherwise re-light it); off at the next dip
   #              below dipHi (defrost over) or after 15 min as a safety net.
+  # Simulated on 12-14..12-15 15 s data: it lights for every logged cycle
+  # (living room 3, master 4, camper 4) plus about one stray a day per unit
+  # (a pause in a normal run). The log is the record, not this.
   liveVars = u: "{% set w = states('${u.power}') | float(0) %}{% set t = now().timestamp() %}"
     + "{% set on = this.state == 'on' %}"
     + "{% set high = this.attributes.last_high | default(0) | float(0) %}"
     + "{% set dip = this.attributes.dip_at | default(0) | float(0) %}"
-    + "{% set started = this.attributes.started | default(0) | float(0) %}";
+    + "{% set started = this.attributes.started | default(0) | float(0) %}"
+    + "{% set rose = this.attributes.rose_at | default(0) | float(0) %}"
+    + "{% set held = this.attributes.held | default(false) %}"
+    + "{% set ended = this.attributes.ended_at | default(0) | float(0) %}"
+    + "{% set inband = ${toString u.dipLo} <= w < ${toString u.dipHi} %}";
   liveSensor = u: {
     triggers = [
       { trigger = "state"; entity_id = u.power; }
@@ -129,12 +155,16 @@ let
       default_entity_id = "binary_sensor.${u.id}_mini_split_defrosting";
       icon = "mdi:snowflake-melt";
       state = liveVars u + ''
-        {{ (not on and w > 600 and dip > 0 and t - dip <= ${toString u.ramp})
+        {{ (not on and w > 600 and dip > 0 and t - dip <= ${toString u.ramp} and held
+            and ((rose if rose > 0 else t) - dip) <= ${toString u.dipMax} and t - ended > 600)
            or (on and w >= ${toString u.dipHi} and t - started < 900) }}'';
       attributes = {
         last_high = liveVars u + "{{ t if w > 500 else high }}";
-        dip_at = liveVars u + "{{ 0 if on else (t if (${toString u.dipLo} <= w < ${toString u.dipHi} and t - high <= 60) else (dip if t - dip <= ${toString u.ramp} else 0)) }}";
+        dip_at = liveVars u + "{{ 0 if on else (t if (dip == 0 and inband and t - high <= 60) else (dip if (dip > 0 and t - dip <= ${toString u.ramp}) else 0)) }}";
+        held = liveVars u + "{{ false if on else (true if (dip > 0 and inband and t - dip >= 15) else (held if (dip > 0 and t - dip <= ${toString u.ramp}) else false)) }}";
+        rose_at = liveVars u + "{{ 0 if (on or dip == 0) else (rose if rose > 0 else (t if w >= ${toString u.dipHi} else 0)) }}";
         started = liveVars u + "{{ started if on else t }}";
+        ended_at = liveVars u + "{{ t if (on and not (w >= ${toString u.dipHi} and t - started < 900)) else ended }}";
       };
     }];
   };
