@@ -28,6 +28,13 @@ let
   since = "1797267600"; # 2026-12-13 13:00 EST
   textfile = "/var/lib/node-exporter-textfile/minisplit_defrost.prom";
 
+  livePower = "sensor.living_room_minisplit_power";
+  liveVars = "{% set w = states('${livePower}') | float(0) %}{% set t = now().timestamp() %}"
+    + "{% set on = this.state == 'on' %}"
+    + "{% set high = this.attributes.last_high | default(0) | float(0) %}"
+    + "{% set dip = this.attributes.dip_at | default(0) | float(0) %}"
+    + "{% set started = this.attributes.started | default(0) | float(0) %}";
+
   detect = pkgs.writeText "defrost.awk" ''
     { t = $1; v = $2 }
     st == 0 { if (v > 500) { if (!hs) hs = t } else hs = 0; if (hs && t - hs >= 60) st = 1; next }
@@ -107,4 +114,37 @@ in
       Persistent = true;
     };
   };
+
+  # The same signature, live, for a status mark on the power dashboard
+  # (Chris: "a little color ... whenever it's defrosting"). The Turbro has
+  # no defrost DP over Tuya Local, so this reads its circuit power.
+  # Trigger-based template: `this` is the PREVIOUS state, so each template
+  # applies the same rules to the same inputs.
+  #   last_high  last time the circuit drew >500 W (heating)
+  #   dip_at     a drop to 60-250 W within 60 s of heating (valve reversal)
+  #   on         >600 W within 180 s of that dip; off at the next <250 W
+  #              dip (defrost over) or after 15 min as a safety net.
+  # A normal stop also drops to ~100-135 W, but the compressor's anti-short-
+  # cycle delay keeps it from ramping back within 3 min, so it doesn't
+  # match. The hourly log above stays the record; this is only the light.
+  services.home-assistant.config."template defrost" = [{
+    triggers = [
+      { trigger = "state"; entity_id = livePower; }
+      { trigger = "time_pattern"; minutes = "/1"; }
+    ];
+    binary_sensor = [{
+      name = "Living room mini split defrosting";
+      unique_id = "living_room_mini_split_defrosting";
+      default_entity_id = "binary_sensor.living_room_mini_split_defrosting";
+      icon = "mdi:snowflake-melt";
+      state = liveVars + ''
+        {{ (not on and w > 600 and dip > 0 and t - dip <= 180)
+           or (on and w >= 250 and t - started < 900) }}'';
+      attributes = {
+        last_high = liveVars + "{{ t if w > 500 else high }}";
+        dip_at = liveVars + "{{ 0 if on else (t if (60 <= w < 250 and t - high <= 60) else (dip if t - dip <= 180 else 0)) }}";
+        started = liveVars + "{{ started if on else t }}";
+      };
+    }];
+  }];
 }
