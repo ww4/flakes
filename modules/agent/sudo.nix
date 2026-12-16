@@ -167,6 +167,12 @@ in
         # I/O in the last 60 s. A parked drive spins up on the next access.
         # See services/drive-standby.nix.
         { command = "${sw}/drive-standby *";                 options = nopw; }
+        # Count WHICH programs touch the pool, for a bounded 10-300 s (added
+        # 2026-12-16 to find what keeps the pool drives awake; cgroup I/O only
+        # ever shows the mergerfs daemon). Read-only: fanotify events, counted
+        # by process and top-level pool directory. See services/drive-standby.nix.
+        { command = "${sw}/pool-readers";                    options = nopw; }
+        { command = "${sw}/pool-readers *";                  options = nopw; }
 
         # Label a device in the netwatch baseline (added 2026-08-19). Scoped to
         # the `accept` verb ONLY — not bare `netwatch`, which would also allow
