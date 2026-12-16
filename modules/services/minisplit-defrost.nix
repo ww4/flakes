@@ -1,46 +1,89 @@
-# Defrost cycles of the living-room mini split (Turbro LL12k23, clamp C4),
-# logged for an end-of-season evaluation (Chris, 2026-12-15: "I want to know
-# when the defrost cycles and how many ... not necessarily on a dashboard").
+# Defrost cycles of both mini splits, logged for an end-of-season evaluation
+# (Chris, 2026-12-15: "I want to know when the defrost cycles and how many
+# ... not necessarily on a dashboard"), plus a live "defrosting" light for
+# the power dashboard. Neither unit reports defrost over the network, so
+# both read the unit's circuit power.
 #
-# The signature, from one Chris heard at 20:20-20:27 that night (31.6 F out):
-#   heating >500 W -> a short dip to ~130-170 W (the valve reversing)
-#   -> a ramp to ~1 kW within 3 min (running in reverse, melting the coil)
-#   -> another ~130 W dip, all within 10 min -> heating resumes.
-# A normal stop (setpoint reached) drops to ~16-100 W and stays there, and
-# a restart keeps running instead of dipping again, so neither matches.
-# Over 12-13..12-15 the rule found 3: 12-15 10:37 (8 min, 36 F), 18:36
-# (3 min, 34 F) and 20:20 (6 min, the one Chris heard); a full shutoff at
-# 12-14 12:15 (dip to 16 W) is correctly NOT counted.
+# Signatures (12-15, ~32-36 F outside):
+#   living room, Turbro LL12k23 (C4, 240 V): heating >500 W -> a dip to
+#     ~130-170 W (the valve reversing) -> a ramp to ~1 kW within 3 min
+#     (running in reverse, melting the coil) -> another ~130 W dip, all
+#     within 10 min -> heating resumes. Chris heard the 20:20-20:27 one.
+#     A full shutoff drops to ~16 W, so a dip below 50 W is NOT a defrost.
+#   master, Costway FP10302US-22WH (A2, 120 V): heating ~750-860 W -> a
+#     dip to ~3-60 W -> a ramp to ~800 W within ~5 min -> another dip to
+#     ~3-30 W within 12 min -> a ~1.1-1.25 kW recovery for a few minutes.
+#     Found by shape on 12-15: 10:01, 19:34, 21:06, 22:19 (6-10 min each,
+#     ~every 90 min that evening). A normal stop drops to 0 and stays off
+#     for ~10+ min, and its restart doesn't dip again, so it doesn't match.
+# Over 12-13..12-15 the rules found Turbro 10:37, 18:36, 20:20 and the four
+# Costway cycles above.
 #
-# Hourly, it reads the circuit's 15 s power from Prometheus (kept without
-# a time limit), finds new cycles, and appends them to
-# /var/lib/minisplit-defrost/events.csv (start, minutes, outdoor C). It
-# also exports minisplit_defrost_events_total and the last event's time to
-# node_exporter. Prometheus keeps the raw power too, so the count can always
-# be re-derived from it.
-{ pkgs, ... }:
+# Hourly, per unit: read the circuit's 15 s power from Prometheus (kept
+# without a time limit), find new cycles, append start,minutes,outdoor_c to
+# /var/lib/minisplit-defrost/events-<unit>.csv, and export
+# minisplit_defrost_events_total{unit} to node_exporter. (The first version
+# wrote living-room-only events.csv; that file is no longer updated, and
+# events-living_room.csv backfills the same cycles from 12-13.)
+{ lib, pkgs, ... }:
 
 let
   prom = "http://127.0.0.1:9090/api/v1";
-  power = ''max(homeassistant_sensor_power_w{entity="sensor.living_room_minisplit_power"})'';
   outdoor = ''max({__name__=~"homeassistant_sensor_temperature.*",entity="sensor.outdoors_thermometer_temperature"})'';
-  # The first full day with the Turbro on C4 (moved there 12-13 12:27).
+  # The first full day with both clamps where they are now.
   since = "1797267600"; # 2026-12-13 13:00 EST
   textfile = "/var/lib/node-exporter-textfile/minisplit_defrost.prom";
 
-  livePower = "sensor.living_room_minisplit_power";
-  liveVars = "{% set w = states('${livePower}') | float(0) %}{% set t = now().timestamp() %}"
-    + "{% set on = this.state == 'on' %}"
-    + "{% set high = this.attributes.last_high | default(0) | float(0) %}"
-    + "{% set dip = this.attributes.dip_at | default(0) | float(0) %}"
-    + "{% set started = this.attributes.started | default(0) | float(0) %}";
+  # dipLo/dipHi: the valve-reversal dip; abortBelow: lower means a shutoff
+  # (-1 = never); ramp: s from dip to >600 W; window: s from dip to the
+  # second dip.
+  units = [
+    { id = "living_room"; name = "Living room"; power = "sensor.living_room_minisplit_power";
+      dipLo = 60; dipHi = 250; abortBelow = 50; ramp = 180; window = 600; }
+    { id = "master"; name = "Master"; power = "sensor.master_minisplit_power";
+      dipLo = 0; dipHi = 150; abortBelow = -1; ramp = 300; window = 720; }
+  ];
 
   detect = pkgs.writeText "defrost.awk" ''
     { t = $1; v = $2 }
     st == 0 { if (v > 500) { if (!hs) hs = t } else hs = 0; if (hs && t - hs >= 60) st = 1; next }
-    st == 1 { if (v < 250 && v >= 60) { st = 2; d1 = t } else if (v < 60) { st = 0; hs = 0 }; next }
-    st == 2 { if (v < 50) { st = 0; hs = 0 } else if (v > 600 && t - d1 <= 180) st = 3; else if (t - d1 > 180) { st = 0; hs = 0 }; next }
-    st == 3 { if (v < 250) { if (t - d1 <= 600) print d1, t - d1; st = 0; hs = 0 } else if (t - d1 > 600) { st = 0; hs = 0 }; next }
+    st == 1 { if (v < dhi && v >= dlo) { st = 2; d1 = t } else if (v < dlo) { st = 0; hs = 0 }; next }
+    st == 2 { if (v < abort) { st = 0; hs = 0 } else if (v > 600 && t - d1 <= ramp) st = 3; else if (t - d1 > ramp) { st = 0; hs = 0 }; next }
+    st == 3 { if (v < dhi) { if (t - d1 <= win) print d1, t - d1; st = 0; hs = 0 } else if (t - d1 > win) { st = 0; hs = 0 }; next }
+  '';
+
+  scanUnit = u: ''
+    csv=$dir/events-${u.id}.csv
+    [ -f "$csv" ] || echo "start,minutes,outdoor_c" > "$csv"
+    last=$(cat "$dir/last_end-${u.id}" 2>/dev/null || echo ${since})
+    from=$(( last - 900 ))   # overlap, so a cycle on the edge isn't cut
+    newest=$(tail -n +2 "$csv" | cut -d, -f1 | while read -r s; do date -d "$s" +%s; done | sort -n | tail -1)
+    newest=''${newest:-0}
+    tmp=$(mktemp)
+    t=$from
+    while [ "$t" -lt "$now" ]; do
+      e=$(( t + 86400 < now ? t + 86400 : now ))
+      curl -sf --max-time 30 "${prom}/query_range" \
+        --data-urlencode 'query=max(homeassistant_sensor_power_w{entity="${u.power}"})' \
+        --data-urlencode "start=$t" --data-urlencode "end=$e" --data-urlencode step=15 \
+        | jq -r '.data.result[0].values[]? | "\(.[0]) \(.[1])"' >> "$tmp"
+      t=$e
+    done
+    sort -n -u "$tmp" \
+      | awk -v dlo=${toString u.dipLo} -v dhi=${toString u.dipHi} -v abort=${toString u.abortBelow} \
+            -v ramp=${toString u.ramp} -v win=${toString u.window} -f ${detect} \
+      | while read -r start dur; do
+          [ "$start" -gt "$newest" ] || continue
+          out=$(curl -sf --max-time 10 "${prom}/query" --data-urlencode 'query=${outdoor}' --data-urlencode "time=$start" \
+            | jq -r '.data.result[0].value[1] // ""')
+          printf '%s,%s,%s\n' "$(date -d "@$start" --iso-8601=seconds)" "$(( (dur + 30) / 60 ))" "''${out:+$(printf '%.1f' "$out")}" >> "$csv"
+        done
+    rm -f "$tmp"
+    echo "$now" > "$dir/last_end-${u.id}"
+    n=$(( $(wc -l < "$csv") - 1 ))
+    lastev=$(tail -n +2 "$csv" | tail -1 | cut -d, -f1)
+    echo "minisplit_defrost_events_total{unit=\"${u.id}\"} $n" >> "$prom_tmp"
+    echo "minisplit_defrost_last_event_seconds{unit=\"${u.id}\"} $( [ -n "$lastev" ] && date -d "$lastev" +%s || echo 0 )" >> "$prom_tmp"
   '';
 
   run = pkgs.writeShellApplication {
@@ -48,50 +91,59 @@ let
     runtimeInputs = [ pkgs.coreutils pkgs.curl pkgs.jq pkgs.gawk ];
     text = ''
       dir=/var/lib/minisplit-defrost
-      csv=$dir/events.csv
-      [ -f "$csv" ] || echo "start,minutes,outdoor_c" > "$csv"
-      last=$(cat "$dir/last_end" 2>/dev/null || echo ${since})
       now=$(( $(date +%s) - 900 ))   # leave the last 15 min for next time
-      from=$(( last - 900 ))         # overlap, so a cycle on the edge isn't cut
-      newest=$(tail -n +2 "$csv" | cut -d, -f1 | while read -r s; do date -d "$s" +%s; done | sort -n | tail -1)
-      newest=''${newest:-0}
-      tmp=$(mktemp)
-      t=$from
-      while [ "$t" -lt "$now" ]; do
-        e=$(( t + 86400 < now ? t + 86400 : now ))
-        curl -sf --max-time 30 "${prom}/query_range" \
-          --data-urlencode 'query=${power}' \
-          --data-urlencode "start=$t" --data-urlencode "end=$e" --data-urlencode step=15 \
-          | jq -r '.data.result[0].values[]? | "\(.[0]) \(.[1])"' >> "$tmp"
-        t=$e
-      done
-      sort -n -u "$tmp" | awk -f ${detect} | while read -r start dur; do
-        [ "$start" -gt "$newest" ] || continue
-        out=$(curl -sf --max-time 10 "${prom}/query" --data-urlencode 'query=${outdoor}' --data-urlencode "time=$start" \
-          | jq -r '.data.result[0].value[1] // ""')
-        printf '%s,%s,%s\n' "$(date -d "@$start" --iso-8601=seconds)" "$(( (dur + 30) / 60 ))" "''${out:+$(printf '%.1f' "$out")}" >> "$csv"
-      done
-      rm -f "$tmp"
-      echo "$now" > "$dir/last_end"
-      n=$(( $(wc -l < "$csv") - 1 ))
-      lastev=$(tail -n +2 "$csv" | tail -1 | cut -d, -f1)
+      prom_tmp=$(mktemp)
       {
-        echo '# HELP minisplit_defrost_events_total Living-room mini split defrost cycles seen since 2026-12-13.'
+        echo '# HELP minisplit_defrost_events_total Mini split defrost cycles seen since 2026-12-13.'
         echo '# TYPE minisplit_defrost_events_total counter'
-        echo "minisplit_defrost_events_total{unit=\"living_room\"} $n"
         echo '# HELP minisplit_defrost_last_event_seconds Start of the most recent defrost cycle.'
         echo '# TYPE minisplit_defrost_last_event_seconds gauge'
-        echo "minisplit_defrost_last_event_seconds{unit=\"living_room\"} $( [ -n "$lastev" ] && date -d "$lastev" +%s || echo 0 )"
-      } > ${textfile}.tmp
+      } > "$prom_tmp"
+      ${lib.concatMapStrings scanUnit units}
+      cp "$prom_tmp" ${textfile}.tmp
+      rm -f "$prom_tmp"
       mv -f ${textfile}.tmp ${textfile}
     '';
+  };
+
+  # The live light. Trigger-based template: `this` is the PREVIOUS state, so
+  # each template applies the same rules to the same inputs.
+  #   last_high  last time the circuit drew >500 W (heating)
+  #   dip_at     a dip into the unit's band within 60 s of heating; cleared
+  #              while defrosting
+  #   on         >600 W within `ramp` s of that dip; off at the next dip
+  #              below dipHi (defrost over) or after 15 min as a safety net.
+  liveVars = u: "{% set w = states('${u.power}') | float(0) %}{% set t = now().timestamp() %}"
+    + "{% set on = this.state == 'on' %}"
+    + "{% set high = this.attributes.last_high | default(0) | float(0) %}"
+    + "{% set dip = this.attributes.dip_at | default(0) | float(0) %}"
+    + "{% set started = this.attributes.started | default(0) | float(0) %}";
+  liveSensor = u: {
+    triggers = [
+      { trigger = "state"; entity_id = u.power; }
+      { trigger = "time_pattern"; minutes = "/1"; }
+    ];
+    binary_sensor = [{
+      name = "${u.name} mini split defrosting";
+      unique_id = "${u.id}_mini_split_defrosting";
+      default_entity_id = "binary_sensor.${u.id}_mini_split_defrosting";
+      icon = "mdi:snowflake-melt";
+      state = liveVars u + ''
+        {{ (not on and w > 600 and dip > 0 and t - dip <= ${toString u.ramp})
+           or (on and w >= ${toString u.dipHi} and t - started < 900) }}'';
+      attributes = {
+        last_high = liveVars u + "{{ t if w > 500 else high }}";
+        dip_at = liveVars u + "{{ 0 if on else (t if (${toString u.dipLo} <= w < ${toString u.dipHi} and t - high <= 60) else (dip if t - dip <= ${toString u.ramp} else 0)) }}";
+        started = liveVars u + "{{ started if on else t }}";
+      };
+    }];
   };
 in
 {
   environment.systemPackages = [ run ];
 
   systemd.services.minisplit-defrost = {
-    description = "Log the living-room mini split's defrost cycles (from Prometheus)";
+    description = "Log the mini splits' defrost cycles (from Prometheus)";
     after = [ "prometheus.service" ];
     serviceConfig = {
       Type = "oneshot";
@@ -115,36 +167,6 @@ in
     };
   };
 
-  # The same signature, live, for a status mark on the power dashboard
-  # (Chris: "a little color ... whenever it's defrosting"). The Turbro has
-  # no defrost DP over Tuya Local, so this reads its circuit power.
-  # Trigger-based template: `this` is the PREVIOUS state, so each template
-  # applies the same rules to the same inputs.
-  #   last_high  last time the circuit drew >500 W (heating)
-  #   dip_at     a drop to 60-250 W within 60 s of heating (valve reversal)
-  #   on         >600 W within 180 s of that dip; off at the next <250 W
-  #              dip (defrost over) or after 15 min as a safety net.
-  # A normal stop also drops to ~100-135 W, but the compressor's anti-short-
-  # cycle delay keeps it from ramping back within 3 min, so it doesn't
-  # match. The hourly log above stays the record; this is only the light.
-  services.home-assistant.config."template defrost" = [{
-    triggers = [
-      { trigger = "state"; entity_id = livePower; }
-      { trigger = "time_pattern"; minutes = "/1"; }
-    ];
-    binary_sensor = [{
-      name = "Living room mini split defrosting";
-      unique_id = "living_room_mini_split_defrosting";
-      default_entity_id = "binary_sensor.living_room_mini_split_defrosting";
-      icon = "mdi:snowflake-melt";
-      state = liveVars + ''
-        {{ (not on and w > 600 and dip > 0 and t - dip <= 180)
-           or (on and w >= 250 and t - started < 900) }}'';
-      attributes = {
-        last_high = liveVars + "{{ t if w > 500 else high }}";
-        dip_at = liveVars + "{{ 0 if on else (t if (60 <= w < 250 and t - high <= 60) else (dip if t - dip <= 180 else 0)) }}";
-        started = liveVars + "{{ started if on else t }}";
-      };
-    }];
-  }];
+  # The hourly log stays the record; these only drive the dashboard light.
+  services.home-assistant.config."template defrost" = map liveSensor units;
 }
