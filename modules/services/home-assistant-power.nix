@@ -496,9 +496,15 @@ let
       (closetSensor "gromit" "Gromit" ("{{ ([(states('sensor.pc_closet_power') | float(0))"
         + lib.concatMapStrings (p: " - (states('sensor.${p}_power') | float(0))") ((map (p: p.id) closetFixed) ++ [ "backup_drives" ])
         + ", 0] | max) | round(1) }}"))
+      # Chris, 2026-12-15: the per-part split is too granular for the energy
+      # view. These two go there with Gromit; the parts stay as sensors.
+      (closetSensor "closet_drives" "Closet drives" (sumPower [ "pool_drives" "backup_drives" ]))
+      (closetSensor "closet_misc" "Closet misc" (sumPower [ "closet_fan" "closet_lamp" "house_switch" "iot_ap" ]))
     ];
+  sumPower = ids: "{{ (" + lib.concatMapStringsSep " + " (i: "(states('sensor.${i}_power') | float(0))") ids + ") | round(1) }}";
   closetEnergy = map (p: (energy p.id p.name) // { unique_id = "closet_${p.id}_energy"; })
-    (closetFixed ++ [ { id = "backup_drives"; name = "Backup drives"; } { id = "gromit"; name = "Gromit"; } ]);
+    (closetFixed ++ [ { id = "backup_drives"; name = "Backup drives"; } { id = "gromit"; name = "Gromit"; }
+      { id = "closet_drives"; name = "Closet drives"; } { id = "closet_misc"; name = "Closet misc"; } ]);
 
   # The dining-room fridge's own thermometer (the H5100 that was the
   # basement's, inside on the middle shelf since 2026-12-14 18:37; heard only
