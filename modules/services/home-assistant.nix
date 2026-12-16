@@ -159,6 +159,7 @@ in
     ./home-assistant-alerts.nix
     # Circuit power from the Refoss EM16P, and the freezer alerts it feeds.
     ./home-assistant-power.nix
+    ./minisplit-defrost.nix
     # Living-room stereo: standby after 30 min of nothing playing, and overnight.
     ./home-assistant-stereo.nix
     "${nixpkgs-hass}/nixos/modules/services/home-automation/home-assistant.nix"
