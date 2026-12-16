@@ -70,7 +70,43 @@ let
       echo "parked $id ($name) at $(date '+%H:%M:%S')"
     '';
   };
+
+  # pool-readers: WHO keeps the pool drives awake (Chris, 2026-12-16: quiet
+  # gromit overnight). Every pool read goes through the mergerfs daemon, so
+  # cgroup I/O stats only ever name `mnt-fusion.mount`; this watches file
+  # events system-wide for a bounded time (fatrace, fanotify) and counts them
+  # by process and pool path. Read-only, closed vocabulary: the only argument
+  # is how many seconds to watch (10-300, default 60). Paths are cut to their
+  # top two directories, so it reports "jellyfin /mnt/fusion/TV Shows", not
+  # every file name.
+  poolReaders = pkgs.writeShellApplication {
+    name = "pool-readers";
+    runtimeInputs = [ pkgs.coreutils pkgs.fatrace pkgs.gawk ];
+    text = ''
+      if [ "$(id -u)" != 0 ]; then
+        echo "pool-readers: run it with sudo" >&2; exit 1
+      fi
+      secs=''${1:-60}
+      case "$secs" in
+        ""|*[!0-9]*) echo "usage: pool-readers [seconds 10-300]" >&2; exit 2 ;;
+      esac
+      if [ "$secs" -lt 10 ] || [ "$secs" -gt 300 ]; then
+        echo "usage: pool-readers [seconds 10-300]" >&2; exit 2
+      fi
+      echo "watching pool file access for $secs s ..." >&2
+      fatrace -s "$secs" -f RWO 2>/dev/null \
+        | awk '{
+            split($0, a, ": "); proc = a[1]; sub(/\([0-9]+\)$/, "", proc)
+            path = substr($0, index($0, "/"))
+            if (path !~ /^\/(mnt\/(fusion|primary|backup)|data)\//) next
+            n = split(path, p, "/"); top = "/" p[2] "/" p[3] (n > 4 ? "/" p[4] : "")
+            c[proc "\t" top]++
+          }
+          END { for (k in c) printf "%7d  %s\n", c[k], k }' \
+        | sort -rn | awk 'NR <= 40'
+    '';
+  };
 in
 {
-  environment.systemPackages = [ driveStandby ];
+  environment.systemPackages = [ driveStandby poolReaders ];
 }
