@@ -99,11 +99,11 @@ let
             split($0, a, ": "); proc = a[1]; sub(/\([0-9]+\)$/, "", proc)
             path = substr($0, index($0, "/"))
             if (path !~ /^\/(mnt\/(fusion|primary|backup)|data)\//) next
-            # Down to the title (/mnt/primary/D1/TV Shows/<show>), never the
+            # Down to the title (/mnt/primary/D3/arr/downloads/<torrent>), never the
             # file. First run (12-16) showed only the mergerfs daemon at
             # drive level: FUSE callers are invisible to fanotify, so the
             # DIRECTORY is the only clue to which app is reading.
-            n = split(path, p, "/"); k = (n - 1 < 6 ? n - 1 : 6); top = ""
+            n = split(path, p, "/"); k = (n - 1 < 7 ? n - 1 : 7); top = ""
             for (i = 2; i <= k; i++) top = top "/" p[i]
             ev = substr(a[2], 1, index(a[2], " ") - 1)
             c[proc "\t" ev "\t" top]++
