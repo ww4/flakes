@@ -24,6 +24,7 @@ Every stage that a call goes through can be exercised here without a phone;
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import asyncio
 import logging
@@ -155,9 +156,21 @@ async def _main(argv: list[str]) -> int:
         d = settings.kokoro_audition_dir
         d.mkdir(parents=True, exist_ok=True)
         for n, voice in enumerate(settings.kokoro_audition, start=1):
+            text = audio.kokoro_audition_script(voice, n)
+            # Skip a sample that is already rendered from the same voice, text
+            # and output format. Every deploy used to re-render all ten
+            # (~3.5 min at ~3 cores of Kokoro on gromit, four times on
+            # 2026-12-16) though nothing about them had changed.
+            stamp = d / f"sample{n}.stamp"
+            want = hashlib.sha1(f"{voice}\n{settings.out_ext}\n{settings.out_rate_hz}\n{text}".encode()).hexdigest()
+            done = list(d.glob(f"sample{n}.{settings.out_ext}"))
+            if done and stamp.exists() and stamp.read_text().strip() == want:
+                print(f"{done[0]} (unchanged, kept)")
+                continue
             for stale in d.glob(f"sample{n}.*"):
                 stale.unlink()
-            print(await audio.say_kokoro_voice(settings, audio.kokoro_audition_script(voice, n), voice, d / f"sample{n}"))
+            print(await audio.say_kokoro_voice(settings, text, voice, d / f"sample{n}"))
+            stamp.write_text(want + "\n")
     elif args.cmd == "hook":
         await escalation.serve(settings)
     elif args.cmd == "alert-test":
