@@ -358,6 +358,11 @@ in
       environment = env;
       serviceConfig = {
         Type = "oneshot";
+        # Stay "active" after it finishes, so a deploy's switch doesn't start
+        # it again (a finished oneshot that multi-user wants is re-run on every
+        # switch: four full re-renders on 2026-12-16). It still re-runs when
+        # this unit itself changes, and the CLI skips unchanged samples anyway.
+        RemainAfterExit = true;
         User = "claude";
         ExecStart = "${switchboard}/bin/switchboard audition-kokoro";
         # The container takes a while to answer after it starts; retry rather than fail once.
