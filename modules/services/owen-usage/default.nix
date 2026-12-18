@@ -15,6 +15,12 @@
 #   /summary.json  latest day, last 7/30 days, same 30 days last year, YTD
 #   /metrics       fetch health for Prometheus (alert below)
 #
+# Bill PDFs (2026-12-18): each run also saves any bill the portal has that
+# is not already in /var/lib/owen-usage/bill-pdf/ (the first run backfills
+# the ~23 months the portal keeps), parses its printed numbers with pdftotext,
+# and serves them at /bills.json (incl. the all-in cents per kWh, ex the
+# annual capital-credit refund) and each PDF at /bill/YYYY-MM-DD.pdf.
+#
 # Older history from scanned paper bills goes in /var/lib/owen-usage/bills.json
 # (format in owen_usage.py, bill_days). Each bill is spread evenly over its
 # service days. Also state, not flake, for the same GitHub reason.
@@ -53,6 +59,7 @@ in
       OWEN_USAGE_PORT = toString port;
       OWEN_USAGE_RUN_AT = "07:30";
       OWEN_USAGE_REFRESH_DAYS = "30";
+      OWEN_USAGE_PDFTOTEXT = "${pkgs.poppler-utils}/bin/pdftotext";
       TZ = config.time.timeZone;
     };
     serviceConfig = {

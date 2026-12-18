@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -43,6 +44,25 @@ LOGIN_URL = f"{BASE}/Customer-Login"
 USAGE_PAGE = f"{BASE}/My-Account/Usage-History"
 API = f"{BASE}/DesktopModules/MeterUsage/API/MeterData.aspx"
 ALLOWED_METHODS = frozenset({"GetDailyUsageData"})
+
+# Bill PDFs (added 2026-12-18; flow found by driving Chris's browser, see the
+# owen-electric-usage-api memory). Two more calls, on the Account History API:
+#   GetAccountHistory  the bill list (read)
+#   SaveViewBillInfo   picks which bill the NEXT PDF request returns. It stores
+#                      that choice in the portal session only; it changes
+#                      nothing on the account. The portal's own "view bill"
+#                      icon calls it the same way.
+# then GET ViewPdfBills.aspx and post its form back with __EVENTTARGET =
+# lnkViewBill, which redirects to BillPdf.ashx?f=<one-time token> -> the PDF.
+# The portal keeps PDFs ~23 months (2019-2024 ledger rows answer with the
+# "Retrieving bill" page instead).
+HISTORY_API = f"{BASE}/DesktopModules/PortalApi/Api/AccountHistoryController.aspx"
+HISTORY_PAGE = f"{BASE}/My-Account/Account-History"
+HISTORY_METHODS = frozenset({"GetAccountHistory", "SaveViewBillInfo"})
+VIEW_PDF = f"{BASE}/DesktopModules/Customizations/ViewMyBill/ViewPdfBills.aspx"
+PDF_DIR_NAME = "bill-pdf"
+PDF_PER_RUN = int(os.environ.get("OWEN_USAGE_PDF_PER_RUN", "30"))  # first run backfills ~23
+PDFTOTEXT = os.environ.get("OWEN_USAGE_PDFTOTEXT", "pdftotext")
 
 STATE_DIR = os.environ.get("STATE_DIRECTORY", "/var/lib/owen-usage")
 STATE_FILE = os.path.join(STATE_DIR, "daily.json")
@@ -176,6 +196,53 @@ class Portal:
             "IsEnergy": "false", "IsPPM": "false", "IsCostEnable": "3",
         })
         return [r for r in (parse_day(i) for i in d.get("Items") or []) if r]
+
+    def _history(self, method: str, body: dict[str, str]) -> Any:
+        if method not in HISTORY_METHODS:
+            raise PortalError(f"refusing to call {method}: not in HISTORY_METHODS")
+        payload = json.dumps(body).replace('"', "'")
+        r = self.http.post(f"{HISTORY_API}/{method}", content=payload, headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": HISTORY_PAGE,
+        })
+        if r.status_code != 200:
+            raise PortalError(f"{method} returned HTTP {r.status_code}")
+        return r.json().get("d")
+
+    def bills(self) -> list[dict[str, Any]]:
+        """The portal's bill list, newest first: BillingDate (MM/DD/YY),
+        Balance, BillMoYr (YYMM), TotalKwh, MeterReadDate, ..."""
+        today = date.today()
+        d = self._history("GetAccountHistory", {
+            "key": self.keymbr, "mbrSep": self.mbrsep,
+            "date": today.strftime("%m/%Y"), "from": "ledger", "param422": "2", "isPPM": "0",
+        })
+        items = ((d or {}).get("BillHistory") or {}).get("HistoryItems") or []
+        return [i for i in items if re.fullmatch(r"\d\d/\d\d/\d\d", i.get("BillingDate", ""))]
+
+    def bill_pdf(self, item: dict[str, Any]) -> bytes:
+        saved = self._history("SaveViewBillInfo", {
+            "key": self.keymbr, "billingdate2": item["BillingDate"],
+            "balance2": str(item.get("Balance", "")).strip(), "checkhtmlbill2": "1",
+            "pdfbillexistflag2": "0", "billmmyy2": item.get("BillMoYr", ""),
+        })
+        if saved != "saved":
+            raise PortalError(f"SaveViewBillInfo answered {str(saved)[:40]!r}")
+        time.sleep(PACE_SECONDS)
+        r = self.http.get(VIEW_PDF, headers={"Referer": HISTORY_PAGE})
+        r.raise_for_status()
+        form = _inputs(r.text).fields
+        if "__VIEWSTATE" not in form:
+            raise PortalError("ViewPdfBills page has no form; the portal layout changed")
+        form["__EVENTTARGET"] = "lnkViewBill"
+        form["__EVENTARGUMENT"] = ""
+        time.sleep(PACE_SECONDS)
+        r = self.http.post(VIEW_PDF, data=form, headers={"Referer": VIEW_PDF})
+        r.raise_for_status()
+        if not r.content.startswith(b"%PDF"):
+            raise PortalError(f"no PDF for {item['BillingDate']} ({r.headers.get('content-type', '?')})")
+        return r.content
 
 
 # ── data ────────────────────────────────────────────────────────────────────
@@ -320,6 +387,102 @@ def summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+# ── bill PDFs ───────────────────────────────────────────────────────────────
+
+def _iso(d: str) -> str:
+    m, dd, y = d.split("/")
+    return f"20{y}-{m}-{dd}"
+
+
+def parse_bill_text(text: str, name: str) -> dict[str, Any] | None:
+    """One bill's `pdftotext -layout` text -> its printed numbers. None if the
+    service-period line is missing (not a bill). Checked 2026-12-18 against the
+    10 bills Chris had transcribed by hand from photos: every field matched."""
+    flat = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+    b: dict[str, Any] = {"file": name}
+    for ln in flat:
+        m = re.match(r"(\d\d/\d\d/\d\d) (\d\d/\d\d/\d\d) (\d+) (\d+) (\d+) R \d+ (\d+) (-?[\d,]+\.\d\d)$", ln)
+        if m and "from" not in b:
+            b.update({"from": _iso(m[1]), "to": _iso(m[2]), "days": int(m[3]), "meter_prev": int(m[4]),
+                      "meter_present": int(m[5]), "kwh": int(m[6]), "base_charge": float(m[7].replace(",", ""))})
+        if m := re.match(r"(-?\d*\.\d+) PER KWH FUEL ADJUSTMENT.* (-?[\d,]+\.\d\d)$", ln):
+            b["fuel_adj_per_kwh"], b["fuel_adj"] = float(m[1]), float(m[2].replace(",", ""))
+        if m := re.match(r"ENVIRONMENTAL SURCHARGE.* (-?[\d.]+)% (-?[\d,]+\.\d\d)$", ln):
+            b["env_surcharge_pct"], b["env_surcharge"] = float(m[1]), float(m[2].replace(",", ""))
+        if m := re.match(r"LOCAL SCHOOL TAX.* (-?[\d,]+\.\d\d)$", ln):
+            b["school_tax"] = float(m[1].replace(",", ""))
+        if m := re.match(r"REFUND OF CAPITAL CREDITS (-?[\d,]+\.\d\d)$", ln):
+            b["capital_credit_refund"] = float(m[1].replace(",", ""))
+        if m := re.match(r"TOTAL CURRENT BILL DUE \S+ (-?[\d,]+\.\d\d)$", ln):
+            b["total"] = float(m[1].replace(",", ""))
+        if m := re.match(r"PREVIOUS BILLING PERIOD (\d+) (\d+)", ln):
+            b["prev_period_days"], b["prev_period_kwh"] = int(m[1]), int(m[2])
+        if m := re.match(r"SAME PERIOD LAST YEAR (\d+) (\d+)", ln):
+            b["last_year_days"], b["last_year_kwh"] = int(m[1]), int(m[2])
+        if "bill_date" not in b and (m := re.search(r" (\d\d/\d\d/\d\d)$", ln)) and "HUDSON" in ln:
+            b["bill_date"] = _iso(m[1])
+    if "from" not in b:
+        return None
+    # The all-in rate: everything on the bill except the once-a-year capital
+    # credit refund (Chris: leave it out of comparisons), per kWh.
+    if b.get("kwh") and "total" in b:
+        b["cents_per_kwh_all_in"] = round(100 * (b["total"] - b.get("capital_credit_refund", 0.0)) / b["kwh"], 2)
+    return b
+
+
+def pdf_dir() -> str:
+    d = os.path.join(STATE_DIR, PDF_DIR_NAME)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def load_bill_index() -> list[dict[str, Any]]:
+    out = []
+    d = pdf_dir()
+    for name in sorted(os.listdir(d)):
+        if not name.endswith(".pdf"):
+            continue
+        try:
+            text = subprocess.run([PDFTOTEXT, "-layout", os.path.join(d, name), "-"],
+                                  capture_output=True, text=True, timeout=60, check=True).stdout
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"owen-usage: could not read {name}: {e}", file=sys.stderr, flush=True)
+            continue
+        b = parse_bill_text(text, name)
+        if b:
+            out.append(b)
+    return out
+
+
+def sync_bills(portal: "Portal") -> int:
+    """Download every portal bill not already saved, newest first, at most
+    PDF_PER_RUN a run. Returns how many were added."""
+    d = pdf_dir()
+    have = {n.split("_")[0] for n in os.listdir(d) if n.endswith(".pdf")}
+    added = 0
+    time.sleep(PACE_SECONDS)
+    for item in portal.bills():
+        iso = _iso(item["BillingDate"])
+        if iso in have:
+            continue
+        if added >= PDF_PER_RUN:
+            break
+        time.sleep(PACE_SECONDS)
+        try:
+            pdf = portal.bill_pdf(item)
+        except PortalError as e:
+            # Older bills fall out of the portal's PDF archive; stop at the first gap.
+            print(f"owen-usage: bill {iso}: {e}; stopping the bill backfill here", flush=True)
+            break
+        tmp = os.path.join(d, f".{iso}.part")
+        with open(tmp, "wb") as f:
+            f.write(pdf)
+        os.replace(tmp, os.path.join(d, f"{iso}_bill.pdf"))
+        added += 1
+        print(f"owen-usage: saved bill {iso} ({len(pdf)} bytes)", flush=True)
+    return added
+
+
 # ── fetch loop ──────────────────────────────────────────────────────────────
 
 class Status:
@@ -328,6 +491,15 @@ class Status:
     last_success = 0.0
     last_error = ""
     rows: list[dict[str, Any]] = []
+    bills: list[dict[str, Any]] = []
+    bills_ok = 0
+    bills_error = ""
+
+
+def refresh_bill_index() -> None:
+    idx = load_bill_index()
+    with Status.lock:
+        Status.bills = idx
 
 
 def fetch_once() -> None:
@@ -350,8 +522,22 @@ def fetch_once() -> None:
                 rows[r["date"]] = r
                 got += 1
             chunk_start = chunk_end + timedelta(days=1)
+        # Bills ride the same login. A failure here never fails the usage
+        # fetch: it is reported on its own metric.
+        try:
+            added = sync_bills(portal)
+            with Status.lock:
+                Status.bills_ok, Status.bills_error = 1, ""
+            if added:
+                print(f"owen-usage: {added} new bill PDF(s)", flush=True)
+        except Exception as e:             # noqa: BLE001 - reported as a metric
+            msg = f"{type(e).__name__}: {e}"[:300]
+            with Status.lock:
+                Status.bills_ok, Status.bills_error = 0, msg
+            print(f"owen-usage: bill sync failed: {msg}", file=sys.stderr, flush=True)
     finally:
         portal.close()
+    refresh_bill_index()
     if not rows:
         raise PortalError("portal returned no usage days")
     save_state(rows)
@@ -375,6 +561,7 @@ def loop() -> None:
     portal_rows = load_state()
     with Status.lock:
         Status.rows = merged(portal_rows)
+    refresh_bill_index()
     newest = max(portal_rows) if portal_rows else None
     stale = newest is None or date.fromisoformat(newest) < date.today() - timedelta(days=1)
     wait = 5.0 if stale else (next_run(datetime.now()) - datetime.now()).total_seconds()
@@ -423,6 +610,30 @@ def metrics() -> str:
             "# TYPE owen_usage_latest_day_kwh gauge",
             f"owen_usage_latest_day_kwh {rows[-1]['kwh']:g}",
         ]
+    with Status.lock:
+        bills, bills_ok = Status.bills, Status.bills_ok
+    lines += [
+        "# HELP owen_usage_bills_stored Bill PDFs held (and parsed).",
+        "# TYPE owen_usage_bills_stored gauge",
+        f"owen_usage_bills_stored {len(bills)}",
+        "# HELP owen_usage_bill_sync_success 1 if the last bill sync succeeded.",
+        "# TYPE owen_usage_bill_sync_success gauge",
+        f"owen_usage_bill_sync_success {bills_ok}",
+    ]
+    if bills:
+        last_bill = max(bills, key=lambda b: b.get("bill_date") or b["to"])
+        d = date.fromisoformat(last_bill.get("bill_date") or last_bill["to"])
+        lines += [
+            "# HELP owen_usage_latest_bill_timestamp_seconds Local midnight of the newest bill's date.",
+            "# TYPE owen_usage_latest_bill_timestamp_seconds gauge",
+            f"owen_usage_latest_bill_timestamp_seconds {datetime(d.year, d.month, d.day).timestamp():.0f}",
+        ]
+        if "cents_per_kwh_all_in" in last_bill:
+            lines += [
+                "# HELP owen_usage_latest_bill_cents_per_kwh All-in cents per kWh on the newest bill, ex the capital credit refund.",
+                "# TYPE owen_usage_latest_bill_cents_per_kwh gauge",
+                f"owen_usage_latest_bill_cents_per_kwh {last_bill['cents_per_kwh_all_in']:g}",
+            ]
     return "\n".join(lines) + "\n"
 
 
@@ -439,6 +650,23 @@ class Handler(BaseHTTPRequestHandler):
             body, ctype = json.dumps([summary(rows)]), "application/json"
         elif path == "/metrics":
             body, ctype = metrics(), "text/plain; version=0.0.4"
+        elif path == "/bills.json":
+            with Status.lock:
+                bills = Status.bills
+            body, ctype = json.dumps(sorted(bills, key=lambda b: b.get("bill_date") or b["to"])), "application/json"
+        elif m := re.fullmatch(r"/bill/(\d{4}-\d\d-\d\d)\.pdf", path):
+            fp = os.path.join(STATE_DIR, PDF_DIR_NAME, f"{m[1]}_bill.pdf")
+            if not os.path.isfile(fp):
+                self.send_error(404)
+                return
+            with open(fp, "rb") as f:
+                pdf = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Length", str(len(pdf)))
+            self.end_headers()
+            self.wfile.write(pdf)
+            return
         else:
             self.send_error(404)
             return
