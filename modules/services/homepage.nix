@@ -1166,8 +1166,11 @@ let
                 - state: sensor.house_energy_today
                   label: Today
                   value: "{state} kWh"
-                - template: "{{ '$%.2f' | format(states('sensor.house_energy_today') | float(0) * 0.13) }}"
-                  label: Today at 13¢
+                # All-in rate from the Nov 2026 Owen bill (energy + fuel adj + 16.12%
+                # env surcharge + 3% school tax, ex the annual capital-credit refund):
+                # $224.10 / 1,801 kWh. Update from each bill (Chris, 2026-12-18).
+                - template: "{{ '$%.2f' | format(states('sensor.house_energy_today') | float(0) * 0.124) }}"
+                  label: Today at 12.4¢
         - Temperatures:
             description: Govee thermometers, via the BLE proxies
             href: https://ha.rosemaryacres.com
