@@ -213,10 +213,13 @@ class Portal:
     def bills(self) -> list[dict[str, Any]]:
         """The portal's bill list, newest first: BillingDate (MM/DD/YY),
         Balance, BillMoYr (YYMM), TotalKwh, MeterReadDate, ..."""
-        today = date.today()
+        # `date` is the page's "Start Month". 01/2010 returns every bill the
+        # account has (back to 2018, 102 on 2026-12-19), not just the last
+        # ~37; the PDFs only go back ~23 months, but the list itself carries
+        # each bill's kWh, amount and read date.
         d = self._history("GetAccountHistory", {
             "key": self.keymbr, "mbrSep": self.mbrsep,
-            "date": today.strftime("%m/%Y"), "from": "ledger", "param422": "2", "isPPM": "0",
+            "date": "01/2010", "from": "ledger", "param422": "2", "isPPM": "0",
         })
         items = ((d or {}).get("BillHistory") or {}).get("HistoryItems") or []
         return [i for i in items if re.fullmatch(r"\d\d/\d\d/\d\d", i.get("BillingDate", ""))]
@@ -454,6 +457,41 @@ def load_bill_index() -> list[dict[str, Any]]:
     return out
 
 
+HISTORY_FILE = os.path.join(STATE_DIR, "bill-history.json")
+
+
+def _amount(v: Any) -> float | None:
+    try:
+        return float(str(v).replace(",", "").replace("$", "").strip())
+    except ValueError:
+        return None
+
+
+def save_bill_history(items: list[dict[str, Any]]) -> None:
+    """Every bill the portal lists (back to 2018), one row each: date, read
+    date, kWh, amount. Merged into what is already held, so a bill that later
+    drops off the portal's list is kept."""
+    try:
+        with open(HISTORY_FILE) as f:
+            held = {r["bill_date"]: r for r in json.load(f)}
+    except (OSError, ValueError):
+        held = {}
+    for i in items:
+        iso = _iso(i["BillingDate"])
+        read = i.get("MeterReadDate", "")
+        held[iso] = {
+            "bill_date": iso,
+            "read_date": _iso(read) if re.fullmatch(r"\d\d/\d\d/\d\d", read) and read != "00/00/00" else None,
+            "kwh": int(i["TotalKwh"]) if str(i.get("TotalKwh", "")).strip().isdigit() else None,
+            "amount": _amount(i.get("Balance")),
+            "bill_type": (i.get("BillType") or "").strip(),
+        }
+    tmp = HISTORY_FILE + ".part"
+    with open(tmp, "w") as f:
+        json.dump(sorted(held.values(), key=lambda r: r["bill_date"]), f)
+    os.replace(tmp, HISTORY_FILE)
+
+
 def sync_bills(portal: "Portal") -> int:
     """Download every portal bill not already saved, newest first, at most
     PDF_PER_RUN a run. Returns how many were added."""
@@ -461,7 +499,9 @@ def sync_bills(portal: "Portal") -> int:
     have = {n.split("_")[0] for n in os.listdir(d) if n.endswith(".pdf")}
     added = 0
     time.sleep(PACE_SECONDS)
-    for item in portal.bills():
+    items = portal.bills()
+    save_bill_history(items)
+    for item in items:
         iso = _iso(item["BillingDate"])
         if iso in have:
             continue
@@ -564,6 +604,11 @@ def loop() -> None:
     refresh_bill_index()
     newest = max(portal_rows) if portal_rows else None
     stale = newest is None or date.fromisoformat(newest) < date.today() - timedelta(days=1)
+    # Also run at once when nothing from the bill side is held yet (first start
+    # after the bill feature lands), instead of waiting for tomorrow's RUN_AT.
+    with Status.lock:
+        no_bills = not Status.bills
+    stale = stale or no_bills or not os.path.exists(HISTORY_FILE)
     wait = 5.0 if stale else (next_run(datetime.now()) - datetime.now()).total_seconds()
     while True:
         time.sleep(max(wait, 1.0))
@@ -650,6 +695,13 @@ class Handler(BaseHTTPRequestHandler):
             body, ctype = json.dumps([summary(rows)]), "application/json"
         elif path == "/metrics":
             body, ctype = metrics(), "text/plain; version=0.0.4"
+        elif path == "/bill-history.json":
+            try:
+                with open(HISTORY_FILE) as f:
+                    body = f.read()
+            except OSError:
+                body = "[]"
+            ctype = "application/json"
         elif path == "/bills.json":
             with Status.lock:
                 bills = Status.bills

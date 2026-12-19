@@ -19,7 +19,9 @@
 # is not already in /var/lib/owen-usage/bill-pdf/ (the first run backfills
 # the ~23 months the portal keeps), parses its printed numbers with pdftotext,
 # and serves them at /bills.json (incl. the all-in cents per kWh, ex the
-# annual capital-credit refund) and each PDF at /bill/YYYY-MM-DD.pdf.
+# annual capital-credit refund) and each PDF at /bill/YYYY-MM-DD.pdf. The
+# portal's full bill list (back to 2018: date, read date, kWh, amount) is
+# kept in bill-history.json and served at /bill-history.json.
 #
 # Older history from scanned paper bills goes in /var/lib/owen-usage/bills.json
 # (format in owen_usage.py, bill_days). Each bill is spread evenly over its
