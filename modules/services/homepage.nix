@@ -973,10 +973,10 @@ let
             icon: mdi-tractor-variant-#ffcc80
             # Link-only: a static page auction-watch rewrites after each nightly run.
         - OpenFumes:
-            description: Gas prices along a route (private test copy)
-            href: https://openfumes.rosemaryacres.com
+            description: Gas prices along a route
+            href: https://app.openfumes.org
             icon: mdi-gas-station-#90caf9
-            # Link-only: ours, see openfumes.nix.
+            # Link-only: the public app, not hosted on gromit.
         - Home Assistant:
             description: The house — temperatures, power, HVAC
             href: https://ha.rosemaryacres.com
