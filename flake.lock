@@ -117,11 +117,11 @@
     },
     "homelab-modules": {
       "locked": {
-        "lastModified": 1797289036,
-        "narHash": "sha256-dTr373pvZYt02QS+BUJrTLdG6CMFu/rwHnAAnJu5oyY=",
+        "lastModified": 1797641475,
+        "narHash": "sha256-1NmulpO3TVAAC1dSBt2tKaqbfh8YWjDYVA4aJ1+Fkxg=",
         "ref": "refs/heads/main",
-        "rev": "f20d239c2bb2c21865c56308d4dd244b2d7ee2a8",
-        "revCount": 165,
+        "rev": "8427391c602b59c2a21ed84d86e3d73a19bc732b",
+        "revCount": 167,
         "type": "git",
         "url": "https://git.rosemaryacres.com/ww4/homelab-modules.git"
       },

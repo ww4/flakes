@@ -967,6 +967,11 @@ let
             href: https://market.rosemaryacres.com
             icon: mdi-store-search-outline-#a5d6a7
             # Link-only: a static page market-agent rewrites after each run.
+        - Auction Watch:
+            description: Equipment auction lots, sorted Keep / Maybe / Skip (Lock3 pilot)
+            href: https://auctions.rosemaryacres.com
+            icon: mdi-tractor-variant-#ffcc80
+            # Link-only: a static page auction-watch rewrites after each nightly run.
         - OpenFumes:
             description: Gas prices along a route (private test copy)
             href: https://openfumes.rosemaryacres.com
