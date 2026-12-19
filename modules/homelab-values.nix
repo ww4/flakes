@@ -164,6 +164,10 @@
   # (centre ZIP, radius, categories) and the rules are data in
   # /var/lib/auction-watch/{config,rules}.toml, not here.
   homelab.auctionWatch = {
+    # Runs as the agent account so it can tune config.toml/rules.toml and
+    # seed data in /var/lib/auction-watch (same arrangement as market-agent);
+    # under its own system user the agent could not edit the rules at all.
+    user = "claude";
     # A blocked source, an error, or a night with zero lots goes to ntfy.
     notifyCommand = "/run/current-system/sw/bin/notify";
   };
