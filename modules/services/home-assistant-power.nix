@@ -286,6 +286,12 @@ let
     { id = "dining_freezers"; label = "Dining fridge circuit"; hours = 4; severity = "warn"; }
     { id = "kitchen_fridge"; label = "Kitchen fridge"; hours = 4; severity = "warn"; source = "kitchen_fridge_compressor"; }
     { id = "spare_clamp"; label = "Dining freezer"; hours = 3; severity = "warn"; }
+    # The 25 cu ft chest in the unheated mudroom, with this year's beef (Chris,
+    # 2026-12-19: its twin already failed under warranty, so he trusts it
+    # least). Read from its split sensor (C2 minus the master/bath outlets).
+    # 4 days of data: 119 runs, ~37 min apart, longest gap 46 min. If the
+    # mudroom ever gets cold enough to idle it for hours, raise this.
+    { id = "mudroom_freezer"; label = "Mudroom freezer"; hours = 3; severity = "warn"; }
   ];
   # The sensor a watch reads: sensor.<source>_power, default the circuit's.
   srcOf = s: "sensor.${s.source or s.id}_power";
