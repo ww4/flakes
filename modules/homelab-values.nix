@@ -159,6 +159,15 @@
   # market-agent: Facebook Marketplace watcher (homelab-modules #105). Briefs
   # are data, not config: /var/lib/market-agent/briefs/*.toml, edited by hand
   # or by the agent. The first one is a friend's winter-commuter car search.
+  # auction-watch: nightly HiBid collector + Keep/Maybe/Skip rules + photo
+  # grid, a Lock3 pilot for a client's equipment buyer. What it collects
+  # (centre ZIP, radius, categories) and the rules are data in
+  # /var/lib/auction-watch/{config,rules}.toml, not here.
+  homelab.auctionWatch = {
+    # A blocked source, an error, or a night with zero lots goes to ntfy.
+    notifyCommand = "/run/current-system/sw/bin/notify";
+  };
+
   homelab.marketAgent = {
     # Scores with the claude CLI under the agent account, which holds the
     # Claude Code login (subscription, not API-billed) — same as the digest.
