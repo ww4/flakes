@@ -88,6 +88,19 @@ in
       description = "systemd OnCalendar expression for the weekly run.";
     };
 
+    buildTimeout = lib.mkOption {
+      type = lib.types.str;
+      default = "5m";
+      description = ''
+        Wall-clock cap on a single archive's build.py, as `timeout` spells it.
+        Not the same thing as build.py's socket timeout, which bounds idle time
+        between reads rather than the total: on 2026-11-05 btcexplained spent 40
+        minutes on one feed fetch using 6.4s of CPU, and took the whole run down
+        with it when the unit's own timeout fired. A normal archive builds in
+        seconds, so this is pure headroom.
+      '';
+    };
+
     staleDays = lib.mkOption {
       type = lib.types.int;
       default = 21;
@@ -104,7 +117,19 @@ in
       description = "Weekly refresh of the podcast transcript archives";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      path = with pkgs; [ git python3 ];
+      # git, python3 for the build; bash/curl/jq because EVERY git invocation
+      # here also runs the claude user's GLOBAL pre-push hook
+      # (~/.gitconfig core.hooksPath, added 2026-09-13). The hook is
+      # `#!/usr/bin/env bash` and shells out to curl+jq, so without them on the
+      # unit's PATH `env` cannot find the interpreter, the hook exits non-zero
+      # and git aborts the push — `env: 'bash': No such file or directory`
+      # followed by "failed to push some refs", for all 9 archives, every week
+      # since the hook landed. The commits were made; only the push failed, and
+      # the unit stayed GREEN because a push failure is inside the staleDays
+      # grace window and the freshness stamp is written before the push. A unit
+      # does not inherit the login shell's PATH; a hook's dependencies are the
+      # unit's dependencies.
+      path = with pkgs; [ git python3 bash curl jq ];
       serviceConfig = {
         Type = "oneshot";
         User = cfg.user;
@@ -113,6 +138,7 @@ in
         Environment = [
           "HOME=${cfg.home}"          # git finds the ww4-bot credential helper
           "STALE_DAYS=${toString cfg.staleDays}"
+          "BUILD_TIMEOUT=${cfg.buildTimeout}"
         ];
         # ⚠️ The archive list is passed as ARGV, not as an environment variable,
         # and that is the whole point of this line. It used to be
@@ -129,8 +155,11 @@ in
         ExecStart = "${lib.getExe refresh} ${
           lib.escapeShellArgs (map (a: "${a.name}:${a.path}") cfg.archives)
         }";
-        # Feed fetches + a full FTS5 reindex; generous but bounded.
-        TimeoutStartSec = "45min";
+        # Feed fetches + a full FTS5 reindex; generous but bounded. Sized to sit
+        # ABOVE the worst case the per-archive buildTimeout allows (9 x 5min),
+        # so that when one archive hangs it is the archive that gets killed and
+        # named in the log, not the whole run killed anonymously at the end.
+        TimeoutStartSec = "60min";
       };
     };
 
