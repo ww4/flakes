@@ -53,6 +53,30 @@ let
   claude-run = import ./claude-run-pkg.nix { inherit pkgs; };
   notify = "${notifyPkg}/bin/gromit-notify";
 
+  # "Login expired" from a PATH-triggered unit needs a throttle. Those units
+  # re-fire about every 2 minutes whatever the space contains: silverbullet-perms
+  # runs `chmod -R` / `setfacl -R` over it on a 2-minute timer, and an attribute
+  # change trips PathModified. Unthrottled, an expired login would send a
+  # high-priority ping every couple of minutes, all night. So: at most one per
+  # 6 h across both callers, and none in quiet hours (22:00-07:00).
+  # Always exits 0; a failed send leaves no stamp, so it is retried.
+  notifyLoginExpired = pkgs.writeShellScript "notify-login-expired" ''
+    stamp=/var/lib/queue-reply/login-expired-notified
+    hour=$(${pkgs.coreutils}/bin/date +%-H)
+    if [ "$hour" -lt 7 ] || [ "$hour" -ge 22 ]; then
+      echo "login expired: not notifying during quiet hours" >&2
+      exit 0
+    fi
+    if [ -n "$(${pkgs.findutils}/bin/find "$stamp" -mmin -360 2>/dev/null)" ]; then
+      echo "login expired: already notified within 6 h" >&2
+      exit 0
+    fi
+    if ${notify} "$1" "$2" high "lock"; then
+      ${pkgs.coreutils}/bin/touch "$stamp" || true
+    fi
+    exit 0
+  '';
+
   spaceDir = "/var/lib/silverbullet";
   notesUrl = "https://silverbullet.rosemaryacres.com";
 
@@ -472,8 +496,8 @@ let
           rc=$?
           set -o errexit
           if [ "$rc" -eq 2 ]; then
-            gromit-notify "Inbox triage skipped — Claude login expired" \
-              "Run 'claude' on gromit to re-auth. Nothing was triaged." high "lock"
+            ${notifyLoginExpired} "Inbox triage skipped — Claude login expired" \
+              "Run 'claude' on gromit to re-auth. Nothing was triaged."
           elif [ "$rc" -ne 0 ]; then
             echo "inbox triage: claude-run exited $rc — see the stderr above" >&2
           fi
@@ -660,21 +684,35 @@ let
         rc=$?
         set -o errexit
         if [ "$rc" -eq 2 ]; then
-          gromit-notify "Queue consumer skipped — Claude login expired" \
-            "Run 'claude' on gromit to re-auth. The queue still has open items." high "lock"
+          # Stamp here too: retry a dead login hourly, not on every fire.
+          open_set_hash > "$seen" 2>/dev/null || true
+          ${notifyLoginExpired} "Queue consumer skipped — Claude login expired" \
+            "Run 'claude' on gromit to re-auth. The queue still has open items."
           exit 0
         elif [ "$rc" -ne 0 ]; then
           echo "queue-consumer: claude-run exited $rc — stderr is above" >&2
           exit 0
         fi
 
-        tldr="$(printf '%s' "$out" | grep -m1 -iE '^TLDR:' | sed -E 's/^[Tt][Ll][Dd][Rr]:[[:space:]]*//')"
+        # Record the open set WE leave behind, so the fire our write causes is
+        # recognised and skipped on the way back in (the "$seen" guard above).
+        #
+        # ⚠️ BEFORE anything below that can fail. This runs under errexit, and
+        # until 2026-12-22 the stamp came last, after a bare `gromit-notify` that
+        # is not on this unit's PATH: every pass that did something died at 127
+        # with the guard unwritten, so the next fire ran the model again.
+        # Reached only when the model ran to completion (`rc != 0` exits above).
+        open_set_hash > "$seen" 2>/dev/null || true
+
+        # `|| true`: no TLDR line is grep status 1, which pipefail + errexit
+        # would turn into a failed unit before the close status is published.
+        tldr="$(printf '%s' "$out" | grep -m1 -iE '^TLDR:' | sed -E 's/^[Tt][Ll][Dd][Rr]:[[:space:]]*//' || true)"
         # Notify only when something actually happened. A watcher that pings on
         # every quiet check trains Chris to ignore it.
         case "$tldr" in
           ""|*"nothing open"*) : ;;
-          *) gromit-notify "Agent queue worked" "$tldr
-        ${notesUrl}/System/Agent%20Queue" default "inbox_tray" ;;
+          *) ${notify} "Agent queue worked" "$tldr
+        ${notesUrl}/System/Agent%20Queue" default "inbox_tray" || true ;;
         esac
 
         # --- contract v1: publish the close status ------------------------
@@ -697,18 +735,6 @@ let
           else
             echo "queue-consumer: $req has no #answered/#declined/#failed marker — published nothing" >&2
           fi
-        fi
-
-        # Record the open set WE leave behind, so the fire our write causes is
-        # recognised and skipped on the way back in (the "$seen" guard above).
-        # ⚠️ Only on a pass that ran the model to completion. That is already
-        # guaranteed here (`rc != 0` exits above), so this is belt-and-braces
-        # against a future edit moving the early exits — not the 2026-10-28 bug,
-        # which was a SUCCESSFUL pass stamping a legitimately-unchanged queue.
-        if [ "''${rc:-1}" -eq 0 ]; then
-          open_set_hash > "$seen" 2>/dev/null || true
-        else
-          echo "queue-consumer: pass did not complete (rc=''${rc:-?}) — leaving the guard unstamped so this retries" >&2
         fi
 
         cd ${spaceDir}
