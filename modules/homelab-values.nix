@@ -210,6 +210,12 @@
     oidcSecretFile = config.sops.secrets."nextcloud-oidc-secret".path;
   };
   homelab.forgejo.oidcSecretFile = config.sops.secrets."forgejo-oidc-secret".path;
+  # Forgejo Actions OFF (2026-12-23): upstream announced an unpatched hole that
+  # a signed-in user can exploit through Actions, and recommends disabling them
+  # until a fix ships (https://lwn.net/Articles/1115798/). No runner is
+  # registered here, so nothing is lost. REMOVE this line once a Forgejo release
+  # that names the fix is what gromit runs, or keep it if CI is still unused.
+  services.forgejo.settings.actions.ENABLED = false;
   homelab.ntfy = {
     baseUrl = "http://100.82.117.116:8090";   # what the phone app subscribes to
     topic = "gromit-alerts";
