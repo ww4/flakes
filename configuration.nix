@@ -91,6 +91,7 @@ let hm = homelab-modules.nixosModules; in
     { nixpkgs.config.permittedInsecurePackages = [ "nextcloud-32.0.15" "immich-2.7.5" ]; }
     hm.backup                                # restic critical tier; paths + secrets in homelab-values
     ./modules/services/dow-uploads-backup.nix # DOW uploads bucket -> fusion pool (into restic)
+    ./modules/services/dow-forum               # DOW forum upgrades: one reviewed command + its permission rule
     hm.ntfy                                 # write-only anon access; baseUrl/topic in homelab-values
     ./modules/services/daily-reminders.nix   # tappable ntfy nudges (reminder only — claims nothing)
     ./modules/services/media-mirror.nix
