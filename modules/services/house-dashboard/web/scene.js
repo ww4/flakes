@@ -1,5 +1,5 @@
 /* The house as a cutaway model. Rooms light up with the watts they are using;
-   pulses run from the service drop to whatever is on.
+   appliances glow, brighter the more they draw.
    x runs west to east, z north to south, 1 unit is about 3 ft. Positions
    inside a room are approximate. */
 "use strict";
@@ -111,33 +111,16 @@ function makeScene(canvas, labels, onPick) {
     box(0.2 * s, 0.7 * s, 0.2 * s, trunk, x, -0.36, z);
     for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry((1.1 - i * 0.27) * s, 1.35 * s, 7), treeM); c.position.set(x, (0.75 + i * 0.72) * s, z); c.castShadow = true; scene.add(c); }
   }
-  // pole and service drop: power comes in at the laundry (NW) and fans out from there
-  const poleM = mat(0x54463c), PX = -9.2, PZ = -8.4;
-  box(0.26, 5, 0.26, poleM, PX, -0.36, PZ); box(2, 0.16, 0.16, poleM, PX, 4.1, PZ); box(0.5, 0.75, 0.5, mat(0x8d97a8), PX + 0.35, 3.0, PZ);
-  const meter = new THREE.Vector3(-6.12, 2.1, -4.3);
-  box(0.16, 2.3, 0.16, mat(0x8d97a8), -6.18, 0, -4.3); box(0.16, 0.95, 0.6, mat(0x8d97a8), -5.86, 0.4, -4.3);
-
-  // appliances and the lines that feed them
-  const flows = [], devs = {};
-  const lineM = c => new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0, toneMapped: false });
-  function flow(curve, color, n) {
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(40)), lineM(color)); scene.add(line);
-    const fl = { curve, line, dots: Array.from({ length: n }, () => glow(color, 0.4)), w: 0, phase: Math.random() }; flows.push(fl); return fl;
-  }
-  const drop = flow(new THREE.QuadraticBezierCurve3(new THREE.Vector3(PX + 0.6, 4.25, PZ), new THREE.Vector3(-7.4, 2.5, -6), meter), 0xffd29a, 9);
+  // appliances: dull when idle, glowing in their group's color when running
+  const devs = {};
   for (const d of DEVICES) {
-    let end;
     if (d.at) {
-      const m = mat(0x9aa4b6, { emissive: new THREE.Color(GROUPS[d.group][1]), emissiveIntensity: 0, roughness: 0.6 });
+      const m = mat(0x8791a4, { emissive: new THREE.Color(GROUPS[d.group][1]), emissiveIntensity: 0, roughness: 0.6 });
       let mesh;
       if (d.round) { mesh = new THREE.Mesh(new THREE.CylinderGeometry(d.size[0] / 2, d.size[0] / 2, d.size[1], 20), m); mesh.position.set(d.at[0], d.at[1] + d.size[1] / 2, d.at[2]); mesh.castShadow = true; scene.add(mesh); }
       else mesh = box(...d.size, m, ...d.at);
-      const s = glow(GROUPS[d.group][1], 1); end = new THREE.Vector3(d.at[0], d.at[1] + d.size[1], d.at[2]); s.position.copy(end);
+      const s = glow(GROUPS[d.group][1], 1); s.position.set(d.at[0], d.at[1] + d.size[1], d.at[2]);
       devs[d.id] = { m, s };
-    }
-    if (end) {
-      const mid = meter.clone().lerp(end, 0.5); mid.y = 2.5 + meter.distanceTo(end) * 0.13;
-      devs[d.id] = Object.assign(devs[d.id] || {}, { flow: flow(new THREE.QuadraticBezierCurve3(meter, mid, end), new THREE.Color(GROUPS[d.group][1]).lerp(new THREE.Color(0xffffff), 0.12), 4) });
     }
   }
   renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
@@ -175,9 +158,7 @@ function makeScene(canvas, labels, onPick) {
     const room = {}; for (const d of DEVICES) if (d.room) room[d.room] = (room[d.room] || 0) + (W[d.id] || 0);
     for (const id in lit) { const k = level(room[id] || 0); lit[id].floor.emissiveIntensity = k * k * 0.42; if (lit[id].light) lit[id].light.intensity = k * k * 26; }
     for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > 4 ? level(w) : 0;
-      if (o.m) { o.m.emissiveIntensity = k * 1.5; o.s.material.opacity = k ? 0.3 + k * 0.6 : 0; o.s.scale.setScalar(0.9 + k * 2.6); }
-      o.flow.w = w > 4 ? w : 0; o.flow.line.material.opacity = k ? 0.25 + k * 0.5 : 0; }
-    drop.w = W.house || 0; drop.line.material.opacity = 0.75;
+      { o.m.emissiveIntensity = k * k * 2 + k * 0.5; o.s.material.opacity = k ? 0.3 + k * 0.7 : 0; o.s.scale.setScalar(0.8 + k * k * 5); } }
   }
   function frame(t) {
     requestAnimationFrame(frame);
@@ -187,11 +168,7 @@ function makeScene(canvas, labels, onPick) {
     for (const k in target) { const a = W[k] || 0, b = target[k]; if (Math.abs(a - b) > 0.5) { W[k] = still ? b : a + (b - a) * Math.min(1, dt * 5); moving = true; } else W[k] = b; }
     if (Math.abs(az - azT) > 0.001) { az += (azT - az) * Math.min(1, dt * 9); dirty = true; }
     if (moving || dirty) paint();
-    if (still && !moving && !dirty) return;
-    for (const f of flows) {
-      const k = level(f.w); if (!still) f.phase = (f.phase + dt * (0.06 + k * 0.5) / Math.max(1, f.curve.getLength() / 7)) % 1;
-      f.dots.forEach((p, i) => { const u = (f.phase + i / f.dots.length) % 1; p.visible = f.w > 0; if (p.visible) { f.curve.getPoint(u, p.position); p.scale.setScalar(0.34 + k * 0.5); p.material.opacity = Math.min(1, u * 8, (1 - u) * 8); } });
-    }
+    if (!moving && !dirty) return; // nothing changed: the GPU rests
     if (dirty) place(); dirty = false;
     renderer.render(scene, cam);
   }
