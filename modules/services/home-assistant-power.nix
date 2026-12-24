@@ -470,15 +470,19 @@ let
   # for maybe a couple of minutes, that's a pretty distinctive signature").
   # Total watts alone are not enough (other ~3 kW blips look the same), but
   # the two mains clamps see it as the SAME unexplained step, ~1,470 W, on
-  # both legs at once. Replayed over 2026-12-14..24 (55,000 samples, one a
-  # minute) against the clamp it had then: 11 of 12 runs found, no false ones.
-  # The miss was a run whose only stored sample fell on its edge, before the
-  # mains reading caught up. Rule: the left leg's unexplained watts sit
-  # 1,380-1,560 over their 15-minute median, and the right leg's step matches
-  # it within 80 W, or is 650-950 W bigger (the toaster running too, 12-16
-  # 07:29). It has to hold for a second poll, which drops the blips where the
-  # Refoss updates a mains channel before the circuit's own.
+  # both legs at once. Rule: the left leg's unexplained watts sit 1,380-1,560
+  # over their 15-minute median, and the right leg's step matches it within
+  # 80 W, or is 650-950 W bigger (the toaster running too, 12-16 07:29).
   #
+  # It must hold for TWO polls. The Refoss does not refresh its channels at the
+  # same instant, so when the stove cycles off, its clamp can read low while the
+  # mains still carry it: one poll of a perfect-looking kettle (12-24 15:30, the
+  # first evening live, delay_on was 10 s, less than one 15 s poll). Replayed at
+  # 15 s over 2026-12-14..24 on total watts alone, against the clamp it had
+  # then: one poll finds 15 of 15 runs with 6 false; two polls, 12 of 15 with 1
+  # false, before the matching-legs test. The misses are the shortest runs.
+  # Most runs are only 30-45 s, so the end is held back as long as the start:
+  # the time on, and the energy, come out right, 20 s late.
   # Legs, from the breaker's row: odd = left lug, even = right; the one-clamp
   # 240 V loads (mult 2) draw their reading on both.
   onLeg = odd: c: (c.mult or 1) == 2
@@ -510,7 +514,8 @@ let
     default_entity_id = "binary_sensor.kettle_signature";
     state = "{% set l = ${legStep "left"} %}{% set extra = ${legStep "right"} - l %}"
       + "{{ 1380 <= l <= 1560 and ((extra | abs) <= 80 or 650 <= extra <= 950) }}";
-    delay_on = { seconds = 10; }; # polls are 15 s apart: still true at the next one
+    delay_on = { seconds = 20; }; # longer than one 15 s poll
+    delay_off = { seconds = 20; };
     availability = "{{ has_value('sensor.left_leg_unexplained_median') and has_value('sensor.right_leg_unexplained_median') }}";
   };
   # Same unique_ids as when it had a clamp, so its entities, energy total and
@@ -522,7 +527,7 @@ let
     unit_of_measurement = "W";
     device_class = "power";
     state_class = "measurement";
-    state = "{{ (2 * ${legStep "left"} if is_state('binary_sensor.kettle_signature', 'on') else 0) | round(1) }}";
+    state = "{{ 2930 if is_state('binary_sensor.kettle_signature', 'on') else 0 }}"; # its measured draw, 2,895-2,960 W
     availability = "{{ has_value('sensor.unmonitored_power') }}";
     attributes = { detected_from = "both mains clamps"; signature = "equal ~1,470 W steps on both legs"; };
   };
