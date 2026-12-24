@@ -32,13 +32,14 @@ function countTo(w) {
   if (S.at !== null || matchMedia("(prefers-reduced-motion: reduce)").matches) { shown = w; put(w); } else tween = requestAnimationFrame(step);
 }
 
-/* Heating or cooling? The living room unit reports its mode. The master unit
-   reports nothing but watts, so it follows the outdoor temperature. A unit
+/* Heating or cooling? The living room unit reports its mode and the master
+   follows it: the two never run against each other (Chris, 2026-12-24). The
+   outdoor temperature only decides when that unit is off or on fan. A unit
    that is defrosting blows no air. */
 function splitModes(m) {
-  const out = m.temps.outdoors, guess = out == null ? "heat" : out < 65 ? "heat" : "cool", cooled = S.day && S.day.cooling;
-  const living = S.at === null ? S.now.mode || guess : cooled ? (cooled[S.at] ? "cool" : "heat") : guess, o = {};
-  for (const [id, way] of [["living_room_minisplit", living], ["master_minisplit", guess]]) o[id] = m.on.includes(BY[id].defrost) ? "defrost" : way;
+  const out = m.temps.outdoors, guess = out == null || out < 65 ? "heat" : "cool", cooled = S.day && S.day.cooling, o = {};
+  const told = S.at === null ? S.now.mode : cooled ? (cooled[S.at] ? "cool" : "heat") : null, way = told === "heat" || told === "cool" ? told : guess;
+  for (const id of ["living_room_minisplit", "master_minisplit"]) o[id] = m.on.includes(BY[id].defrost) ? "defrost" : way;
   return o;
 }
 function daylight(t) {

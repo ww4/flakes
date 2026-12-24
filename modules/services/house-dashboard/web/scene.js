@@ -36,7 +36,7 @@ const DEVICES = [
   { id: "dishwasher", face: "e", name: "Dishwasher", room: "kitchen", group: "home", at: [1.75, 0, 22.3], size: [2, 0.82, 2] },
   { id: "island_outlets", face: "e", name: "Island outlets", short: "Island", room: "kitchen", group: "home", at: [6.75, 0, 26.9], size: [2, 0.85, 3.7] },
   { id: "kitchen_corner_outlets", face: "n", below: true, name: "Toaster oven", room: "kitchen", group: "home", at: [2.9, 0.85, 20.1], size: [2.2, 0.44, 1.5] },
-  { id: "oven_outlet_right", name: "Behind-oven outlet", room: "kitchen", group: "home", at: null },
+  { id: "oven_outlet_right", face: "e", name: "Vent hood outlet", short: "Vent hood", room: "kitchen", group: "home", standby: 12, at: [1.45, 1.5, 29.65], size: [1.5, 0.62, 2.5] },
   { id: "dryer", face: "e", name: "Dryer", room: "laundry", group: "home", at: [2.05, 0, 36.7], size: [2.5, 0.9, 2.45] },
   { id: "washer", face: "e", name: "Washer", room: "laundry", group: "home", at: [2.05, 0, 39.4], size: [2.5, 0.9, 2.45] },
   { id: "kitchen_fridge_unit", face: "s", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [9.95, 0, 31.05], size: [2.6, 1.4, 2.5], run: "kitchen_fridge_compressor" },
@@ -64,10 +64,13 @@ const split = ({ W, H, D, box, disc }) => { box(W, H, D * 0.72, "body", 0, H / 2
 // These glow like a heating element.
 const ELEMENTS = ["stove", "toaster", "kettle", "kitchen_corner_outlets"];
 const APPLIANCES = {
-  stove: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 0.94, 0.02, D * 0.8, "dark", 0, H + 0.01, D * 0.06);
-    for (const [x, z, q] of [[-0.23, 0.24, 0.13], [0.23, 0.24, 0.1], [-0.23, -0.12, 0.1], [0.23, -0.12, 0.13]]) disc(W * q * 1.35, 0.025, "hot", x * W, H + 0.03, z * D);
-    box(W, 0.3, D * 0.12, "body", 0, H + 0.15, -D * 0.44); box(W * 0.34, 0.1, 0.02, "dark", 0, H + 0.18, -D * 0.375); for (const x of [-0.4, -0.29, 0.29, 0.4]) disc(0.035, 0.04, "dark", x * W, H + 0.18, -D * 0.37, true);
+  stove: ({ W, H, D, box, disc, coil }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 0.98, 0.02, D * 0.84, "body", 0, H + 0.01, D * 0.05);
+    for (const [x, z, q] of [[-0.23, 0.26, 0.15], [0.23, 0.26, 0.115], [-0.23, -0.12, 0.115], [0.23, -0.12, 0.15]]) { disc(W * q * 1.25, 0.012, "steel", x * W, H + 0.024, z * D); for (const f of [1, 0.66, 0.32]) coil(W * q * f, 0.016, "hot", x * W, H + 0.04, z * D); }
+    box(W, 0.3, D * 0.12, "body", 0, H + 0.15, -D * 0.44); box(W * 0.34, 0.1, 0.02, "dark", 0, H + 0.18, -D * 0.375); for (const x of [-0.4, -0.29, 0.29, 0.4]) disc(0.03, 0.04, "steel", x * W, H + 0.18, -D * 0.37, true);
     box(W * 0.66, H * 0.3, 0.02, "hot", 0, H * 0.5, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "steel", 0, H * 0.78, D / 2 + 0.04); },
+  // the vent hood over the stove
+  oven_outlet_right: ({ W, H, D, box, cone }) => { box(W, 0.07, D, "steel", 0, 0.035, 0); const c = cone(0.17, 0.62, H * 0.55, "steel", 0, 0.07 + H * 0.275, -D * 0.12, 4); c.rotation.y = Math.PI / 4; c.scale.set(W * 1.1, 1, D * 1.0); box(W * 0.26, H * 0.5, D * 0.3, "steel", 0, H * 0.85, -D * 0.24);
+    box(W * 0.3, 0.03, 0.02, "hot", W * 0.22, 0.035, D / 2 + 0.005); box(W * 0.8, 0.015, D * 0.7, "hot", 0, -0.005, 0); },
   microwave: ({ W, H, D, box }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 0.62, H * 0.68, 0.02, "hot", -W * 0.14, H / 2, D / 2 + 0.005); box(W * 0.2, H * 0.84, 0.02, "dark", W * 0.35, H / 2, D / 2 + 0.005); box(0.03, H * 0.7, 0.04, "steel", W * 0.205, H / 2, D / 2 + 0.03); },
   toaster: ({ W, H, D, box }) => { box(W, H * 0.9, D, "steel", 0, H * 0.5, 0); box(W * 1.03, H * 0.16, D * 1.04, "dark", 0, H * 0.08, 0); for (const z of [-0.2, 0.2]) box(W * 0.74, 0.03, D * 0.17, "hot", 0, H * 0.96, z * D); box(0.05, 0.05, 0.08, "dark", W * 0.53, H * 0.6, 0); },
   kettle: ({ W, H, cone, disc, ring, box }) => { disc(W * 0.52, 0.05, "hot", 0, 0.025, 0); cone(W * 0.3, W * 0.46, H * 0.78, "steel", 0, 0.05 + H * 0.39, 0); disc(W * 0.28, 0.04, "dark", 0, H * 0.88, 0); ring(H * 0.27, 0.025, "dark", W * 0.45, H * 0.52, 0); box(0.09, 0.05, 0.06, "steel", -W * 0.4, H * 0.72, 0); },
@@ -75,7 +78,8 @@ const APPLIANCES = {
   dishwasher: ({ W, H, D, box }) => { box(W, H, D, "steel", 0, H / 2, 0); box(W * 1.02, 0.04, D * 1.02, "wood", 0, H + 0.01, 0); box(W * 0.94, 0.06, 0.02, "hot", 0, H * 0.92, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "dark", 0, H * 0.8, D / 2 + 0.04); },
   // the island's outlets: a pressure cooker stands on it in Chris's photo
   island_outlets: ({ W, H, D, box, disc }) => { box(W * 0.94, H, D * 0.9, "dark", 0, H / 2 - 0.03, 0); box(W, 0.06, D, "wood", 0, H, 0); disc(0.15, 0.26, "steel", W * 0.28, H + 0.16, 0); disc(0.16, 0.035, "hot", W * 0.28, H + 0.29, 0); disc(0.15, 0.07, "dark", W * 0.28, H + 0.33, 0); },
-  washer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.045, 0.04, "dark", W * 0.25, H + 0.1, -D * 0.33, true); disc(W * 0.33, 0.02, "dark", 0, H + 0.01, D * 0.08); disc(W * 0.27, 0.025, "hot", 0, H + 0.015, D * 0.08); },
+  washer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.04, 0.04, "steel", W * 0.25, H + 0.1, -D * 0.33, true);
+    box(W * 0.78, 0.02, D * 0.6, "hot", 0, H + 0.002, D * 0.08); box(W * 0.75, 0.035, D * 0.575, "body", 0, H + 0.012, D * 0.08); box(W * 0.2, 0.02, 0.04, "steel", 0, H + 0.03, D * 0.35); }, // closed lid; its seam lights up
   dryer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.045, 0.04, "dark", W * 0.25, H + 0.1, -D * 0.33, true); disc(W * 0.31, 0.03, "steel", 0, H * 0.52, D / 2, true); disc(W * 0.25, 0.04, "hot", 0, H * 0.52, D / 2 + 0.005, true); },
   water_heater: ({ W, H, cone, disc, box }) => { cone(W / 2, W / 2, H, "steel", 0, H / 2, 0); disc(W * 0.51, 0.03, "dark", 0, H * 0.06, 0); disc(W * 0.51, 0.07, "hot", 0, H * 0.9, 0); disc(W * 0.42, 0.04, "steel", 0, H + 0.02, 0);
     for (const x of [-0.2, 0.2]) disc(0.035, 0.22, "copper", x * W, H + 0.12, 0); for (const y of [0.3, 0.65]) box(0.16, 0.2, 0.04, "hot", 0, y * H, W / 2); },
@@ -164,28 +168,56 @@ function makeScene(canvas, labels, onPick, onView) {
     box(0.2 * s, 0.7 * s, 0.2 * s, trunk, x, -0.36, z);
     for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry((1.1 - i * 0.27) * s, 1.35 * s, 7), treeM); c.position.set(x, (0.75 + i * 0.72) * s, z); c.castShadow = true; scene.add(c); }
   }
-  // Air from a mini split: ribbons that leave the louver, dip to the floor and
-  // spread, with streaks running along them. Orange is heat, blue is cooling.
-  function air(parent, W, D) {
-    const u = { t: { value: 0 }, power: { value: 0 }, color: { value: new THREE.Color() } };
-    const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      vertexShader: "attribute float lane; varying vec2 q; varying float L; void main(){ q = uv; L = lane; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      fragmentShader: `uniform float t, power; uniform vec3 color; varying vec2 q; varying float L;
-        void main(){ float p = fract(q.x * 1.7 - t + L * 0.37), streak = smoothstep(0.0, 0.72, p) * (1.0 - smoothstep(0.86, 1.0, p));
-          float edge = 1.0 - pow(abs(q.y * 2.0 - 1.0), 2.0), fade = smoothstep(0.0, 0.06, q.x) * (1.0 - smoothstep(0.55, 1.0, q.x));
-          gl_FragColor = vec4(mix(color, vec3(1.0), 0.14 * streak * (1.0 - q.x)), (0.22 + 0.78 * streak) * edge * fade * power);
+  // Air from the mini splits: soft puffs that leave the unit, slow down, swell
+  // and thin out as they drift through the doorways. Red is heat, blue is cooling.
+  const DRIFT = { // waypoints in plan feet, through real door openings
+    living_room_minisplit: [
+      [[2, 8.3], [7, 8.6], [13, 9.4], [19.9, 10.8], [25, 12.5], [31, 14.5]],
+      [[2, 7.6], [8, 7.4], [14, 7.2], [19.9, 7], [25, 5.4], [32, 4.6]],
+      [[2, 9], [7, 11], [12, 14.5], [13.6, 19], [13.4, 24], [10, 28.5]],
+      [[2, 9.2], [6, 12.5], [11, 15.5], [13.8, 19], [14.4, 26], [14.4, 32.7], [17, 37]],
+      [[2, 8.8], [6, 11], [11.5, 15], [13, 19], [11.5, 25], [7.4, 31], [7.2, 33], [6, 37.5]],
+      [[2, 9.4], [5, 12], [8, 15.5], [5, 16.5]]],
+    master_minisplit: [
+      [[34.5, 26.2], [30, 25.6], [26.5, 23], [22, 22.4], [18, 22.4], [14, 23.5], [11, 26]],
+      [[34.5, 25.4], [30.5, 23.8], [27, 21], [26, 18.9], [26.5, 15], [31, 13]],
+      [[34.5, 27], [31, 28], [29.8, 30.8], [32.5, 31.4]],
+      [[34.5, 25], [32, 22.5], [29.5, 21], [33, 20.4]]] };
+  function air(id) {
+    const paths = DRIFT[id].map(w => { const c = new THREE.CatmullRomCurve3(w.map(([x, y], i) => new THREE.Vector3(SX(x), [0.95, 0.6, 0.4][i] ?? 0.38, SZ(y))), false, "centripetal"); return { c, len: c.getLength() }; });
+    const PER = 22, n = paths.length * PER, puffs = [];
+    paths.forEach((p, k) => { for (let i = 0; i < PER; i++) puffs.push({ ...p, age: (i + (k * 0.37) % 1) / PER, side: Math.random() * 2 - 1, spin: Math.random() * 6.3, grow: 0.8 + Math.random() * 0.45 }); });
+    const pos = new Float32Array(n * 3), look3 = new Float32Array(n * 3), geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("puff", new THREE.BufferAttribute(look3, 3)); // size, opacity, seed
+    const u = { color: { value: new THREE.Color() }, scale: { value: 1 }, t: { value: 0 } };
+    const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, depthTest: false,
+      vertexShader: "attribute vec3 puff; uniform float scale; varying vec2 a; void main(){ a = puff.yz; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_PointSize = puff.x * scale / -p.z; gl_Position = projectionMatrix * p; }",
+      fragmentShader: `uniform vec3 color; uniform float t; varying vec2 a;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.0), f.x), f.y); }
+        void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard;
+          float wisp = 0.55 + 0.9 * n(q * 1.6 + a.y * 17.0 + t * 0.25) * n(q * 3.1 - a.y * 9.0 - t * 0.2);
+          gl_FragColor = vec4(color, a.x * wisp * pow(1.0 - r, 2.2));
           #include <colorspace_fragment>
         }` });
-    const N = 6, K = 24, pos = [], uv = [], lane = [], idx = [];
-    const path = new THREE.CatmullRomCurve3([[0, 0.04, D / 2], [0, -0.1, D / 2 + 0.45], [0, -0.5, D / 2 + 1.1], [0, -0.78, D / 2 + 1.9], [0, -0.84, D / 2 + 3]].map(a => new THREE.Vector3(...a)));
-    for (let i = 0; i < N; i++) for (let k = 0; k <= K; k++) {
-      const f = k / K, c = path.getPoint(f), x = ((i + 0.5) / N - 0.5) * W * 0.94 * (1 + f * 0.95), w = W / N * 0.4 * (1 + f * 0.8), wav = Math.sin(f * 9 + i * 2) * 0.05 * f;
-      for (const e of [-1, 1]) { pos.push(x + e * w + wav, c.y + 0.02, c.z); uv.push(f, (e + 1) / 2); lane.push(i); }
-      if (k < K) { const a = (i * (K + 1) + k) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute("lane", new THREE.Float32BufferAttribute(lane, 1)); geo.setIndex(idx);
-    const mesh = new THREE.Mesh(geo, m); mesh.renderOrder = 2; mesh.visible = false; mesh.frustumCulled = false; parent.add(mesh);
-    return { mesh, u, speed: 0 };
+    const mesh = new THREE.Points(geo, m); mesh.renderOrder = 2; mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
+    const v = new THREE.Vector3(), dir = new THREE.Vector3();
+    return { on: false, force: 0, power: 0, u, mesh,
+      step(dt) {
+        this.power += ((this.on ? 1 : 0) - this.power) * Math.min(1, dt * 0.8); if (!this.on && this.power < 0.01) this.power = 0;
+        mesh.visible = this.power > 0; u.t.value += dt;
+        u.scale.value = H * renderer.getPixelRatio() / (2 * Math.tan(13 * Math.PI / 180));
+        puffs.forEach((p, i) => {
+          p.age += dt * (0.045 + this.force * 0.04) * 8 / (3 + p.len); if (p.age > 1) { p.age -= 1; p.side = Math.random() * 2 - 1; }
+          const a = p.age, along = 1 - Math.pow(1 - a, 1.4); p.c.getPointAt(along, v); p.c.getTangentAt(along, dir);
+          const off = p.side * (0.42 - 0.12 * Math.min(1, a * 5) + Math.max(0, a - 0.15) * 0.45) + Math.sin(u.t.value * 0.5 + p.spin) * 0.12 * a;
+          pos[i * 3] = v.x - dir.z * off; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z + dir.x * off;
+          look3[i * 3] = (0.55 + 1.35 * Math.sqrt(a)) * p.grow; look3[i * 3 + 2] = p.spin / 6.3;
+          look3[i * 3 + 1] = this.power * Math.min(1, a * 40) * Math.pow(1 - a, 0.8) * (0.17 + 0.18 * Math.exp(-a * 7)) * (0.7 + this.force * 0.5);
+        });
+        geo.attributes.position.needsUpdate = geo.attributes.puff.needsUpdate = true;
+        return this.power > 0;
+      } };
   }
 
   // appliances: dull when idle, glowing in their group's color when running
@@ -203,12 +235,13 @@ function makeScene(canvas, labels, onPick, onView) {
     parts({ W, H, D,
       box: (w, h, t, m, x, y, z) => add(new THREE.BoxGeometry(w, h, t), m, x, y, z),
       disc: (rad, h, m, x, y, z, front) => { const p = add(new THREE.CylinderGeometry(rad, rad, h, 24), m, x, y, z); if (front) p.rotation.x = Math.PI / 2; return p; },
-      cone: (r1, r2, h, m, x, y, z) => add(new THREE.CylinderGeometry(r1, r2, h, 20), m, x, y, z),
+      cone: (r1, r2, h, m, x, y, z, sides = 20) => add(new THREE.CylinderGeometry(r1, r2, h, sides), m, x, y, z),
+      coil: (rad, tube, m, x, y, z) => { const p = add(new THREE.TorusGeometry(rad, tube, 6, 28), m, x, y, z); p.rotation.x = Math.PI / 2; return p; },
       ring: (rad, tube, m, x, y, z) => add(new THREE.TorusGeometry(rad, tube, 8, 20), m, x, y, z),
     });
     const s = glow(GROUPS[d.group][1], 1); s.position.set(d.at[0], d.at[1] + H, d.at[2]);
     devs[d.id] = { body, hot, s };
-    if (d.id.endsWith("minisplit")) { devs[d.id].air = air(g, W, D); airs.push(devs[d.id].air); }
+    if (d.id.endsWith("minisplit")) { devs[d.id].air = air(d.id); airs.push(devs[d.id].air); }
   }
   renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
 
@@ -257,11 +290,11 @@ function makeScene(canvas, labels, onPick, onView) {
   function paint() {
     const room = {}; for (const d of DEVICES) if (d.room) room[d.room] = (room[d.room] || 0) + (W[d.id] || 0);
     for (const id in lit) { const k = level(room[id] || 0); lit[id].floor.emissiveIntensity = k * k * 0.42; if (lit[id].light) lit[id].light.intensity = Math.min(8, k * k * 11); }
-    for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > 4 ? level(w) : 0;
+    for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > (d.standby || 4) ? level(w) : 0;
       o.body.emissiveIntensity = k * k * 0.12 + k * (d.group === "cold" ? 0.45 : 0.1); o.hot.emissiveIntensity = k ? 0.8 + k * 1.3 : 0;
       o.s.material.opacity = k && !o.air ? 0.12 + k * 0.4 : 0; o.s.scale.setScalar(0.7 + k * k * 2.6);
       if (o.air) { const way = modes[d.id], on = w > 60 && (way === "heat" || way === "cool");
-        o.air.mesh.visible = on; o.air.speed = on ? 0.35 + k * 0.75 : 0; o.air.u.power.value = 0.55 + k * 0.45; o.air.u.color.value.setHex(way === "cool" ? 0x3aa8ff : 0xff3c08);
+        if (on !== o.air.on) { o.air.on = on; if (still) { o.air.power = on ? 1 : 0; } } o.air.force = k; o.air.u.color.value.setHex(way === "cool" ? 0x3aa8ff : 0xff3c08);
         o.hot.emissive.setHex(way === "cool" ? 0x3aa8ff : 0xff3c08); o.body.emissive.copy(o.hot.emissive); if (!on) o.hot.emissiveIntensity = 0; } }
   }
   function frame(t) {
@@ -276,7 +309,7 @@ function makeScene(canvas, labels, onPick, onView) {
     if (Math.abs(zoom - zoomT) > 0.002 || look.distanceTo(lookT) > 0.01) { zoom += (zoomT - zoom) * e; look.lerp(lookT, e); dirty = true; }
     if (moving || dirty) paint();
     let blowing = false;
-    if (!still) for (const a of airs) if (a.speed) { a.u.t.value = (a.u.t.value + dt * a.speed) % 100; blowing = true; }
+    for (const a of airs) if (a.on || a.power) { a.step(still ? 0 : dt); blowing = !still; }
     if (!moving && !dirty && !blowing) return; // nothing changed: the GPU rests
     if (dirty) place(); dirty = false;
     renderer.render(scene, cam);
