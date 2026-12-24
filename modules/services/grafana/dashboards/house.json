@@ -171,6 +171,15 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
+            "refId": "L30",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.overhead_lights_power\"})",
+            "legendFormat": "Overhead lights"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
             "refId": "L15",
             "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.kettle_power\"})",
             "legendFormat": "Kettle"
@@ -505,6 +514,21 @@
                   "value": {
                     "mode": "fixed",
                     "fixedColor": "#bdbdbd"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Overhead lights"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#fff176"
                   }
                 }
               ]
