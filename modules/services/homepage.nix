@@ -1152,7 +1152,7 @@ let
     - House now:
         - Power:
             description: Whole house, from the Refoss panel monitor
-            href: https://ha.rosemaryacres.com/power-draft
+            href: https://house.rosemaryacres.com
             icon: mdi-flash-#ffd54f
             widget:
               type: homeassistant

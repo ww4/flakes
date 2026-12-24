@@ -26,10 +26,13 @@
 #   A3 L9  oven outlet R      B3 R6  stove        (240 V)
 #   A4 L15 dining fridge +    B4 R8  dishwasher
 #          laundry freezer
-#   A5 R7  fridge + microwave B5 R1  CAMPER feed ("Generator / RV"),
-#                             REVERSED arrow (odd row on a B port).
-#                             Was R10 pantry counter until 2026-12-14
-#                             (only the kitchen PC, ~17 W).
+#   A5 R7  fridge + microwave B5 R11 GARAGE HEAT TAPE, REVERSED
+#                             arrow (odd row on a B port). Moved here
+#                             2026-12-20 09:35; ~85 W, pf 1.0. Before:
+#                             R1 camper feed 12-14..12-20 (as
+#                             sensor.camper_*, which also holds the
+#                             heat tape 12-20..12-24), R10 pantry
+#                             counter until 12-14.
 #   A6 R13 kitchen corner     B6 R16 kettle       (240 V)
 #   C1 L4  PC closet          C4 R18 living room mini split (240 V)
 #   C2 L1  master + bath      C5 L6  water heater (240 V)
@@ -79,7 +82,7 @@ let
     { port = "b2"; id = "dryer"; name = "Dryer"; breaker = "R3-4"; mult = 2; }
     { port = "b3"; id = "stove"; name = "Stove"; breaker = "R5-6"; mult = 2; }
     { port = "b4"; id = "dishwasher"; name = "Dishwasher"; breaker = "R8"; }
-    { port = "b5"; id = "camper"; name = "Camper"; breaker = "R1"; what = "RV feed; heated by a 12K mini split until winterized"; }
+    { port = "b5"; id = "garage_heat_tape"; name = "Garage heat tape"; breaker = "R11"; what = "garage circuit; steady ~85 W resistive, taken to be a heat tape"; }
     { port = "b6"; id = "kettle"; name = "Kettle"; breaker = "R15-16"; mult = 2; }
     { port = "c1"; id = "pc_closet"; name = "PC closet"; breaker = "L4"; }
     { port = "c2"; id = "master_bath_outlets"; name = "Mudroom freezer and master/bath outlets"; breaker = "L1"; what = "master wall + bath outlets and the mudroom freezer"; }
