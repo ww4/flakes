@@ -311,6 +311,15 @@ function makeScene(canvas, labels, onPick, onView) {
   const names = {};
   for (const d of DEVICES) if (d.at) { const b = document.createElement("div"); b.className = "lab dev"; b.hidden = true; labels.append(b); names[d.id] = b; }
 
+  // Ceiling lights that can be told apart on the lighting clamp: a real light
+  // for the room, a bright bulb, and a lift to the floor it stands over.
+  const lamps = {};
+  for (const [id, room, x, y, reach, strength, size] of [["sink", "kitchen", 3, 25.6, 3, 2.6, 0.8], ["kitchen", "kitchen", 10.5, 25.4, 5, 5, 1.1], ["bathroom", "bathroom", 21.8, 24.6, 2.7, 2.6, 0.8], ["bedroom", "master", 30, 24.6, 4.6, 5, 1.1]]) {
+    const l = new THREE.PointLight(0xffd9a8, 0, reach, 1.3); l.position.set(SX(x), 1.75, SZ(y)); scene.add(l);
+    const bulb = glow(0xffdfb4, size); bulb.position.copy(l.position); bulb.material.opacity = 0;
+    lamps[id] = { l, bulb, strength, floor: lit[room].mesh.material };
+  }
+
   const media = {}; // the TV and stereo have no watts, only on or off
   for (const [id, name, x, y, z, below] of [["stereo", "Stereo", 7.2, 1.32, 18.4], ["tv", "TV", 7.2, 0.35, 17.2, true]]) { const b = document.createElement("div"); b.className = "lab dev"; b.hidden = true; labels.append(b); media[id] = { b, name, on: false, below, p: new THREE.Vector3(SX(x), y, SZ(z)) }; }
 
@@ -351,8 +360,7 @@ function makeScene(canvas, labels, onPick, onView) {
   }
   function paint() {
     // Room brightness is daylight only (Chris, 2026-12-24): power shows on the
-    // appliances. It is left free to mean "the lights are on" once rooms have
-    // light sensors.
+    // appliances, and the lights that can be recognized light their rooms.
     for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > (d.standby || 4) ? level(w) : 0;
       o.body.emissiveIntensity = k * k * 0.12 + k * (d.group === "cold" ? 0.45 : 0.1); o.hot.emissiveIntensity = k ? 0.8 + k * 1.3 : 0;
       o.s.material.opacity = k && !o.air ? 0.12 + k * 0.4 : 0; o.s.scale.setScalar(0.7 + k * k * 2.6);
@@ -432,6 +440,9 @@ function makeScene(canvas, labels, onPick, onView) {
     focus(id) { if (id === room3) return; room3 = id; panX = panZ = 0; mineT = 1; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; for (const k in media) media[k].b.hidden = id !== "living"; dirty = true; },
     playing(state) { for (const k in media) { const m = media[k]; m.on = !!state[k]; m.b.innerHTML = m.name + (m.on ? `<b><span>${k === "tv" ? "playing" : "on"}</span></b>` : ""); m.b.classList.toggle("off", !m.on); }
       tvM.emissiveIntensity = media.tv.on ? 1.1 : 0; tvGlow.material.opacity = media.tv.on ? 0.32 : 0; stereoM.emissiveIntensity = media.stereo.on ? 2.6 : 0; stereoGlow.material.opacity = media.stereo.on ? 0.55 : 0; dirty = true; },
+    lights(on) {
+      const lift = new Map(); for (const k in lamps) { const p = lamps[k], is = on.includes(k); p.l.intensity = is ? p.strength : 0; p.bulb.material.opacity = is ? 0.75 : 0; lift.set(p.floor, (lift.get(p.floor) || 0) + (is ? 0.09 : 0)); }
+      for (const [m, x] of lift) { m.emissive.setHex(0xffb870); m.emissiveIntensity = x; } dirty = true; },
     hoodLight(on) { devs.oven_outlet_right.light(on); dirty = true; },
     set(watts, splitModes, stove) { target = { ...watts }; modes = splitModes; elements = stove || {}; dirty = true; },
     // day: 0 night .. 1 full day
