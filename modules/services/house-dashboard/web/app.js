@@ -18,11 +18,20 @@ function moment() {
 /* "Everything else" is house minus what is drawn by name (the toaster is
    detected inside the unclamped remainder, so it must not count twice). */
 function tidy(w) {
-  const o = { ...w }; let sum = 0;
+  const o = "griddle" in w ? { ...w } : splitOutlet(w); let sum = 0;
   for (const d of DEVICES) if (d.id !== "unmonitored") sum += o[d.id] || 0;
   if (o.house != null) o.unmonitored = Math.max(0, o.house - sum); return o;
 }
 const nameList = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+
+/* The hood and an electric griddle share one outlet. The hood never passes
+   ~220 W; the griddle pulls about 1.5 kW. */
+const GRIDDLE = 400;
+function splitOutlet(w) { const x = w.oven_outlet_right; if (x == null) return w; return x > GRIDDLE ? { ...w, griddle: x, oven_outlet_right: 0 } : { ...w, griddle: 0 }; }
+function splitDay(D) { const a = D.watts.oven_outlet_right; if (!a || D.watts.griddle) return;
+  D.watts.griddle = a.map(x => x === null ? null : x > GRIDDLE ? x : 0); D.watts.oven_outlet_right = a.map(x => x > GRIDDLE ? 0 : x);
+  const kwh = D.watts.griddle.reduce((s, x, i) => s + (D.start + i * D.step > D.midnight ? x || 0 : 0), 0) * D.step / 3.6e6;
+  D.today.griddle = Math.min(kwh, D.today.oven_outlet_right || 0); D.today.oven_outlet_right = (D.today.oven_outlet_right || 0) - D.today.griddle; }
 
 let shown = 0, tween;
 function countTo(w) {
@@ -203,10 +212,10 @@ function month() {
 
 $("legend").innerHTML = Object.values(GROUPS).map(([n, c]) => `<li><i style="background:${c}"></i>${n}</li>`).join("");
 const slow = () => { if (S.day) { scrubber(); today(); temps(); if (S.now) cold(); } if (S.month) month(); };
-const get = async k => { const r = await fetch("api/" + k, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(k + " " + r.status); S[k] = await r.json(); };
+const get = async k => { const r = await fetch("api/" + k, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(k + " " + r.status); const j = await r.json(); if (k === "day") splitDay(j); S[k] = j; };
 $("foot").textContent = `Dollar figures use one all-in rate of ${((SNAP ? SNAP.day.rate : 0.124) * 100).toFixed(1)}¢ per kWh. Daily use comes from the Owen Electric meter and runs a day or two behind. Appliances that share a clamp are split by their signature, so those figures are close, not exact.`;
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(slow, 120); });
-if (SNAP) { Object.assign(S, SNAP); slow(); draw(); }
+if (SNAP) { Object.assign(S, SNAP); splitDay(S.day); slow(); draw(); }
 else {
   const tick = async (k, after) => { if (document.hidden) return; try { await get(k); after(); } catch (e) { console.error(e); if (!S.now) $("when").textContent = "Can't reach the house data. Retrying."; draw(); } };
   const all = () => { tick("now", () => { draw(); if (S.day) cold(); }); tick("day", () => { slow(); draw(); }); tick("month", slow); };

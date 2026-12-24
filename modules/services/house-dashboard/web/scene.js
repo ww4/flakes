@@ -30,20 +30,22 @@ const DEVICES = [
   { id: "camper", name: "Garage heat tape", room: null, group: "heat", at: null },
   { id: "water_heater", face: "e", name: "Water heater", room: "laundry", group: "water", at: [4.7, 0, 34.2], size: [1.95, 1.4, 1.95] },
   { id: "stove", face: "e", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [1.85, 0, 29.65], size: [2.2, 0.88, 2.5] },
-  { id: "microwave", face: "s", below: true, name: "Microwave", room: "kitchen", group: "home", at: [12, 0.85, 31.4], size: [2.1, 0.44, 1.5] },
+  { id: "microwave", face: "e", below: true, name: "Microwave", room: "kitchen", group: "home", at: [12, 0.85, 31.4], size: [1.5, 0.44, 2.1] },
   { id: "kettle", face: "n", name: "Kettle", room: "kitchen", group: "home", at: [6, 0.85, 20], size: [1, 0.44, 1] },
   { id: "toaster", below: true, face: "n", name: "Toaster", room: "kitchen", group: "home", at: [7.9, 0.85, 20], size: [1.5, 0.34, 1.1] },
   { id: "dishwasher", face: "e", name: "Dishwasher", room: "kitchen", group: "home", at: [1.75, 0, 22.3], size: [2, 0.82, 2] },
   { id: "island_outlets", face: "e", name: "Island outlets", short: "Island", room: "kitchen", group: "home", at: [6.75, 0, 26.9], size: [2, 0.85, 3.7] },
   { id: "kitchen_corner_outlets", face: "n", below: true, name: "Toaster oven", room: "kitchen", group: "home", at: [2.9, 0.85, 20.1], size: [2.2, 0.44, 1.5] },
-  { id: "oven_outlet_right", face: "e", name: "Vent hood outlet", short: "Vent hood", room: "kitchen", group: "home", standby: 12, at: [1.45, 1.5, 29.65], size: [1.5, 0.62, 2.5] },
+  { id: "oven_outlet_right", face: "e", name: "Vent hood", room: "kitchen", group: "home", standby: 12, at: [1.75, 1.45, 29.65], size: [2, 0.95, 2.9] },
+  // plugged into the same outlet as the hood; app.js tells them apart by watts
+  { id: "griddle", face: "e", below: true, name: "Griddle", room: "kitchen", group: "home", at: [1.7, 0.85, 31.65], size: [1.7, 0.12, 1.15] },
   { id: "dryer", face: "e", name: "Dryer", room: "laundry", group: "home", at: [2.05, 0, 36.7], size: [2.5, 0.9, 2.45] },
   { id: "washer", face: "e", name: "Washer", room: "laundry", group: "home", at: [2.05, 0, 39.4], size: [2.5, 0.9, 2.45] },
   { id: "kitchen_fridge_unit", face: "s", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [9.95, 0, 31.05], size: [2.6, 1.4, 2.5], run: "kitchen_fridge_compressor" },
   { id: "dining_fridge", face: "e", name: "Dining fridge", short: "Fridge", room: "dining", group: "cold", at: [11.8, 0, 34.7], size: [2.5, 1.42, 2.4], temp: "dining_fridge" },
   { id: "laundry_freezer", face: "w", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [8.9, 0, 38.5], size: [2, 0.8, 4] },
   { id: "dining_freezer", face: "e", name: "Dining freezer", short: "Freezer", room: "dining", group: "cold", at: [11.75, 0, 38.6], size: [2.3, 0.8, 4] },
-  { id: "mudroom_freezer", face: "n", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [32.6, 0, 34.1], size: [4.6, 0.8, 2.2] },
+  { id: "mudroom_freezer", face: "n", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [29.05, 0, 34.35], size: [6.2, 0.98, 2.6] },
   { id: "pc_closet", face: "e", name: "Network closet", room: "master", group: "rest", at: [26.4, 0.55, 30.8], size: [2.4, 0.85, 2.2] },
   { id: "master_bath_outlets_only", name: "Master and bath outlets", room: "master", group: "rest", at: null },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
@@ -62,15 +64,18 @@ const chest = ({ W, H, D, box, disc }) => { box(W, H * 0.84, D, "body", 0, H * 0
 const split = ({ W, H, D, box, disc }) => { box(W, H, D * 0.72, "body", 0, H / 2, -D * 0.14); const lip = box(W, H * 0.62, D * 0.36, "body", 0, H * 0.66, D * 0.3); lip.rotation.x = -0.12;
   const l = box(W * 0.92, 0.035, D * 0.5, "hot", 0, H * 0.1, D * 0.34); l.rotation.x = 0.5; box(W, 0.02, 0.02, "dark", 0, H * 0.36, D * 0.49); disc(0.022, 0.02, "hot", W * 0.38, H * 0.6, D * 0.5, true); };
 // These glow like a heating element.
-const ELEMENTS = ["stove", "toaster", "kettle", "kitchen_corner_outlets"];
+const ELEMENTS = ["griddle", "stove", "toaster", "kettle", "kitchen_corner_outlets"];
 const APPLIANCES = {
   stove: ({ W, H, D, box, disc, coil }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 0.98, 0.02, D * 0.84, "body", 0, H + 0.01, D * 0.05);
     for (const [x, z, q] of [[-0.23, 0.26, 0.15], [0.23, 0.26, 0.115], [-0.23, -0.12, 0.115], [0.23, -0.12, 0.15]]) { disc(W * q * 1.25, 0.012, "steel", x * W, H + 0.024, z * D); for (const f of [1, 0.66, 0.32]) coil(W * q * f, 0.016, "hot", x * W, H + 0.04, z * D); }
     box(W, 0.3, D * 0.12, "body", 0, H + 0.15, -D * 0.44); box(W * 0.34, 0.1, 0.02, "dark", 0, H + 0.18, -D * 0.375); for (const x of [-0.4, -0.29, 0.29, 0.4]) disc(0.03, 0.04, "steel", x * W, H + 0.18, -D * 0.37, true);
     box(W * 0.66, H * 0.3, 0.02, "hot", 0, H * 0.5, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "steel", 0, H * 0.78, D / 2 + 0.04); },
-  // the vent hood over the stove
-  oven_outlet_right: ({ W, H, D, box, cone }) => { box(W, 0.07, D, "steel", 0, 0.035, 0); const c = cone(0.17, 0.62, H * 0.55, "steel", 0, 0.07 + H * 0.275, -D * 0.12, 4); c.rotation.y = Math.PI / 4; c.scale.set(W * 1.1, 1, D * 1.0); box(W * 0.26, H * 0.5, D * 0.3, "steel", 0, H * 0.85, -D * 0.24);
-    box(W * 0.3, 0.03, 0.02, "hot", W * 0.22, 0.035, D / 2 + 0.005); box(W * 0.8, 0.015, D * 0.7, "hot", 0, -0.005, 0); },
+  // vent hood: a flat rim, four sloping sides, and a square chimney against the
+  // wall up to the ceiling, on its plywood panel
+  oven_outlet_right: ({ W, H, D, box, canopy, disc }) => { box(W * 0.98, H * 1.06, 0.04, "wood", 0, H * 0.5, -D / 2 + 0.02);
+    box(W, 0.07, D, "steel", 0, 0.035, 0); canopy([W, D, 0], [W * 0.29, D * 0.42, -D * 0.29], 0.3, "steel", 0.07); box(W * 0.29, H - 0.37, D * 0.42, "steel", 0, 0.37 + (H - 0.37) / 2, -D * 0.29);
+    for (let i = 0; i < 4; i++) disc(0.018, 0.02, "hot", W * (0.3 + i * 0.045), 0.035, D / 2 + 0.005, true); box(W * 0.8, 0.015, D * 0.75, "hot", 0, -0.005, 0); },
+  griddle: ({ W, H, D, box }) => { box(W, H * 0.6, D, "dark", 0, H * 0.3, 0); box(W * 0.94, 0.03, D * 0.9, "hot", 0, H * 0.72, 0); for (const x of [-0.5, 0.5]) box(0.05, 0.05, D * 0.5, "dark", x * W, H * 0.6, 0); },
   microwave: ({ W, H, D, box }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 0.62, H * 0.68, 0.02, "hot", -W * 0.14, H / 2, D / 2 + 0.005); box(W * 0.2, H * 0.84, 0.02, "dark", W * 0.35, H / 2, D / 2 + 0.005); box(0.03, H * 0.7, 0.04, "steel", W * 0.205, H / 2, D / 2 + 0.03); },
   toaster: ({ W, H, D, box }) => { box(W, H * 0.9, D, "steel", 0, H * 0.5, 0); box(W * 1.03, H * 0.16, D * 1.04, "dark", 0, H * 0.08, 0); for (const z of [-0.2, 0.2]) box(W * 0.74, 0.03, D * 0.17, "hot", 0, H * 0.96, z * D); box(0.05, 0.05, 0.08, "dark", W * 0.53, H * 0.6, 0); },
   kettle: ({ W, H, cone, disc, ring, box }) => { disc(W * 0.52, 0.05, "hot", 0, 0.025, 0); cone(W * 0.3, W * 0.46, H * 0.78, "steel", 0, 0.05 + H * 0.39, 0); disc(W * 0.28, 0.04, "dark", 0, H * 0.88, 0); ring(H * 0.27, 0.025, "dark", W * 0.45, H * 0.52, 0); box(0.09, 0.05, 0.06, "steel", -W * 0.4, H * 0.72, 0); },
@@ -80,7 +85,8 @@ const APPLIANCES = {
   island_outlets: ({ W, H, D, box, disc }) => { box(W * 0.94, H, D * 0.9, "dark", 0, H / 2 - 0.03, 0); box(W, 0.06, D, "wood", 0, H, 0); disc(0.15, 0.26, "steel", W * 0.28, H + 0.16, 0); disc(0.16, 0.035, "hot", W * 0.28, H + 0.29, 0); disc(0.15, 0.07, "dark", W * 0.28, H + 0.33, 0); },
   washer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.04, 0.04, "steel", W * 0.25, H + 0.1, -D * 0.33, true);
     box(W * 0.78, 0.02, D * 0.6, "hot", 0, H + 0.002, D * 0.08); box(W * 0.75, 0.035, D * 0.575, "body", 0, H + 0.012, D * 0.08); box(W * 0.2, 0.02, 0.04, "steel", 0, H + 0.03, D * 0.35); }, // closed lid; its seam lights up
-  dryer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.045, 0.04, "dark", W * 0.25, H + 0.1, -D * 0.33, true); disc(W * 0.31, 0.03, "steel", 0, H * 0.52, D / 2, true); disc(W * 0.25, 0.04, "hot", 0, H * 0.52, D / 2 + 0.005, true); },
+  dryer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.045, 0.04, "steel", W * 0.25, H + 0.1, -D * 0.33, true);
+    box(W * 0.66, H * 0.56, 0.02, "hot", 0, H * 0.53, D / 2); box(W * 0.61, H * 0.51, 0.045, "body", 0, H * 0.53, D / 2 + 0.005); box(0.04, H * 0.16, 0.05, "steel", W * 0.25, H * 0.53, D / 2 + 0.04); }, // square front door
   water_heater: ({ W, H, cone, disc, box }) => { cone(W / 2, W / 2, H, "steel", 0, H / 2, 0); disc(W * 0.51, 0.03, "dark", 0, H * 0.06, 0); disc(W * 0.51, 0.07, "hot", 0, H * 0.9, 0); disc(W * 0.42, 0.04, "steel", 0, H + 0.02, 0);
     for (const x of [-0.2, 0.2]) disc(0.035, 0.22, "copper", x * W, H + 0.12, 0); for (const y of [0.3, 0.65]) box(0.16, 0.2, 0.04, "hot", 0, y * H, W / 2); },
   pc_closet: ({ W, H, D, box }) => { box(W, H, D, "dark", 0, H / 2, 0); for (let i = 0; i < 4; i++) { box(W * 0.88, H * 0.16, 0.03, "steel", 0, H * (0.16 + i * 0.22), D / 2 + 0.005); for (let j = 0; j < 4; j++) box(0.04, 0.04, 0.02, "hot", W * (-0.34 + j * 0.1), H * (0.16 + i * 0.22), D / 2 + 0.03); } box(W * 0.8, 0.02, D * 0.6, "hot", 0, H + 0.005, 0); },
@@ -155,8 +161,8 @@ function makeScene(canvas, labels, onPick, onView) {
   const counter = mat(0x6f665b), soft = mat(0x55637c), white = mat(0xdfe5ee);
   block(0.75, 23.3, 2.75, 28.35, 0.85, counter); block(1, 24.4, 2.4, 26.9, 0.05, white, 0.84); block(0.75, 19.15, 2.75, 21.3, 0.85, counter);
   block(2.75, 19.15, 8.8, 21.1, 0.85, counter); block(8.8, 19.15, 10.8, 21.1, 1.45, counter);        // toaster run, pantry
-  block(7.75, 25.05, 11.5, 27, 0.85, counter); block(11.3, 30.5, 12.9, 32.3, 0.85, counter);         // peninsula leg, microwave stand
-  block(19.4, 24, 21.7, 28.8, 0.4, white); block(22.2, 26.8, 23.6, 28.8, 0.35, white); block(21.7, 19.3, 24.1, 21, 0.7, white);
+  block(7.75, 25.05, 11.5, 27, 0.85, counter); block(11.2, 30.3, 12.9, 32.4, 0.85, counter); block(0.75, 31, 2.75, 32.4, 0.85, counter);         // peninsula leg, microwave stand
+  block(19.3, 26.4, 24.1, 28.8, 0.4, white); block(19.7, 26.8, 23.7, 28.4, 0.02, mat(0x8f9bb0), 0.4); block(19.3, 24.3, 20, 25.8, 0.62, white); block(20, 24.5, 21.5, 25.6, 0.34, white); block(21.7, 19.3, 24.1, 21, 0.7, white);
   block(7, 5.7, 13.2, 8.3, 0.42, soft); block(30.6, 25.6, 35, 32.2, 0.4, soft); block(27.9, 9.4, 35.7, 13, 0.4, soft);
   block(19.4, 29.4, 24.2, 32.3, 0.06, mat(0x2a3040), 0.02);                                          // the stairwell
   const table = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 28), counter); table.position.set(SX(18.2), 0.7, SZ(37)); table.castShadow = true; scene.add(table);
@@ -168,55 +174,56 @@ function makeScene(canvas, labels, onPick, onView) {
     box(0.2 * s, 0.7 * s, 0.2 * s, trunk, x, -0.36, z);
     for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry((1.1 - i * 0.27) * s, 1.35 * s, 7), treeM); c.position.set(x, (0.75 + i * 0.72) * s, z); c.castShadow = true; scene.add(c); }
   }
-  // Air from the mini splits: soft puffs that leave the unit, slow down, swell
-  // and thin out as they drift through the doorways. Red is heat, blue is cooling.
-  const DRIFT = { // waypoints in plan feet, through real door openings
+  // Air from the mini splits, drawn the way HVAC and wind diagrams do it: one
+  // smooth, unbroken sheet that is colored at the louver and fades to nothing,
+  // with fine lines gliding along it, all at one steady speed. Nothing starts or
+  // stops in view. Warm air is pushed down and runs along the floor; cool air
+  // is thrown out high and settles. A few hairlines carry on through the
+  // doorways, just enough to show where the air goes.
+  const DRIFT = { // plan feet, through real door openings
     living_room_minisplit: [
-      [[2, 8.3], [7, 8.6], [13, 9.4], [19.9, 10.8], [25, 12.5], [31, 14.5]],
-      [[2, 7.6], [8, 7.4], [14, 7.2], [19.9, 7], [25, 5.4], [32, 4.6]],
-      [[2, 9], [7, 11], [12, 14.5], [13.6, 19], [13.4, 24], [10, 28.5]],
-      [[2, 9.2], [6, 12.5], [11, 15.5], [13.8, 19], [14.4, 26], [14.4, 32.7], [17, 37]],
-      [[2, 8.8], [6, 11], [11.5, 15], [13, 19], [11.5, 25], [7.4, 31], [7.2, 33], [6, 37.5]],
-      [[2, 9.4], [5, 12], [8, 15.5], [5, 16.5]]],
+      [[8, 9.6], [12, 14], [13.6, 19], [14.2, 25], [14.4, 32.7], [16.5, 36.5]], [[9, 10], [11.5, 14.5], [12.4, 19], [10.8, 25], [7.6, 31], [6.4, 36.5]],
+      [[9, 8.6], [14.5, 9.4], [19.9, 10.8], [25, 12.4], [30, 15]], [[9, 7.8], [14.5, 7.3], [19.9, 6.9], [25, 5.4], [31, 4.4]]],
     master_minisplit: [
-      [[34.5, 26.2], [30, 25.6], [26.5, 23], [22, 22.4], [18, 22.4], [14, 23.5], [11, 26]],
-      [[34.5, 25.4], [30.5, 23.8], [27, 21], [26, 18.9], [26.5, 15], [31, 13]],
-      [[34.5, 27], [31, 28], [29.8, 30.8], [32.5, 31.4]],
-      [[34.5, 25], [32, 22.5], [29.5, 21], [33, 20.4]]] };
-  function air(id) {
-    const paths = DRIFT[id].map(w => { const c = new THREE.CatmullRomCurve3(w.map(([x, y], i) => new THREE.Vector3(SX(x), [0.95, 0.6, 0.4][i] ?? 0.38, SZ(y))), false, "centripetal"); return { c, len: c.getLength() }; });
-    const PER = 22, n = paths.length * PER, puffs = [];
-    paths.forEach((p, k) => { for (let i = 0; i < PER; i++) puffs.push({ ...p, age: (i + (k * 0.37) % 1) / PER, side: Math.random() * 2 - 1, spin: Math.random() * 6.3, grow: 0.8 + Math.random() * 0.45 }); });
-    const pos = new Float32Array(n * 3), look3 = new Float32Array(n * 3), geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("puff", new THREE.BufferAttribute(look3, 3)); // size, opacity, seed
-    const u = { color: { value: new THREE.Color() }, scale: { value: 1 }, t: { value: 0 } };
-    const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, depthTest: false,
-      vertexShader: "attribute vec3 puff; uniform float scale; varying vec2 a; void main(){ a = puff.yz; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_PointSize = puff.x * scale / -p.z; gl_Position = projectionMatrix * p; }",
-      fragmentShader: `uniform vec3 color; uniform float t; varying vec2 a;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.0), f.x), f.y); }
-        void main(){ vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard;
-          float wisp = 0.55 + 0.9 * n(q * 1.6 + a.y * 17.0 + t * 0.25) * n(q * 3.1 - a.y * 9.0 - t * 0.2);
-          gl_FragColor = vec4(color, a.x * wisp * pow(1.0 - r, 2.2));
+      [[29.5, 25.4], [26.5, 23], [22, 22.4], [18, 22.4], [14, 23.6]], [[29.5, 24.6], [26.8, 21.5], [26, 18.9], [26.6, 15.4], [30.5, 13.2]]] };
+  function air(id, parent, W, D) {
+    const u = { t: { value: 0 }, power: { value: 0 }, color: { value: new THREE.Color() } };
+    const shader = frag => new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: "attribute vec2 lane; varying vec2 q, L; void main(){ q = uv; L = lane; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform float t, power; uniform vec3 color; varying vec2 q, L;
+        void main(){ float side = 1.0 - pow(abs(q.y * 2.0 - 1.0), 2.0), a; ${frag} gl_FragColor = vec4(color, a * power);
           #include <colorspace_fragment>
         }` });
-    const mesh = new THREE.Points(geo, m); mesh.renderOrder = 2; mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
-    const v = new THREE.Vector3(), dir = new THREE.Vector3();
-    return { on: false, force: 0, power: 0, u, mesh,
+    // the sheet: soft across its width, strongest at the louver, faint broad bands moving outward
+    const sheetM = shader("a = pow(side, 1.3) * pow(1.0 - q.x, 1.25) * smoothstep(0.0, 0.04, q.x) * (0.46 + 0.05 * sin(q.x * 16.0 - t * 5.0 + sin(q.y * 7.0) * 0.8));");
+    // a line: a long tail behind a soft head; two per lane so one is always in view
+    const lineM = shader("float p = fract(q.x * L.y - t + L.x); a = side * pow(p, 1.6) * (1.0 - smoothstep(0.9, 1.0, p)) * smoothstep(0.0, 0.08, q.x) * pow(1.0 - q.x, 0.9) * 0.75;");
+    const driftM = shader("float p = fract(q.x * L.y - t * 0.5 + L.x); a = side * pow(p, 1.4) * (1.0 - smoothstep(0.82, 1.0, p)) * smoothstep(0.0, 0.15, q.x) * smoothstep(1.0, 0.6, q.x) * 0.17;");
+    const strip = (rows, m, holder) => { // rows of [left, right, along, lane, repeats]
+      const pos = [], uv = [], lane = [], idx = []; let base = 0;
+      for (const row of rows) { row.pts.forEach(([l, c], k) => { const f = k / (row.pts.length - 1); pos.push(...l, ...c); uv.push(f, 0, f, 1); lane.push(row.lane, row.rep, row.lane, row.rep); if (k) { const i = base + k * 2; idx.push(i - 2, i - 1, i, i - 1, i + 1, i); } }); base += row.pts.length * 2; }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("lane", new THREE.Float32BufferAttribute(lane, 2)); g.setIndex(idx);
+      const mesh = new THREE.Mesh(g, m); mesh.renderOrder = 2; mesh.visible = false; mesh.frustumCulled = false; holder.add(mesh); return mesh;
+    };
+    // height above the unit's base along the throw; the unit hangs 0.95 up
+    const THROW = { heat: [[0.02, 0], [-0.22, 0.35], [-0.42, 0.95], [-0.47, 1.9], [-0.48, 3.4]], cool: [[0.06, 0], [0.1, 0.6], [0.04, 1.4], [-0.16, 2.4], [-0.4, 3.6]] }, K = 40, sets = {};
+    for (const way in THROW) {
+      const c = new THREE.CatmullRomCurve3(THROW[way].map(([y, z]) => new THREE.Vector3(0, y, D / 2 + z)));
+      const at = (x, f) => { const p = c.getPoint(f); return [x * W * (1 + f * 0.9), p.y, p.z - Math.abs(x) * f * f * 0.9]; }; // x: -0.5..0.5 across, spreading
+      const sheet = []; const S2 = 14; // the sheet in slices, so it can bow at the edges
+      for (let i = 0; i < S2; i++) sheet.push([i / S2 - 0.5, (i + 1) / S2 - 0.5]);
+      const m1 = strip(sheet.map(([a, b]) => ({ lane: 0, rep: 1, pts: Array.from({ length: K + 1 }, (_, k) => [at(a, k / K), at(b, k / K)]) })), sheetM, parent);
+      const uvA = m1.geometry.attributes.uv; sheet.forEach(([a, b], i) => { for (let k = 0; k <= K; k++) { const j = (i * (K + 1) + k) * 2; uvA.setY(j, a + 0.5); uvA.setY(j + 1, b + 0.5); } });
+      const N = 9, m2 = strip(Array.from({ length: N }, (_, i) => { const x = (i + 0.5) / N - 0.5, w = 0.017; return { lane: (i * 0.382) % 1, rep: 1.15, pts: Array.from({ length: K + 1 }, (_, k) => { const f = k / K, l = at(x - w, f), r = at(x + w, f); l[1] += 0.02; r[1] += 0.02; return [l, r]; }) }; }), lineM, parent);
+      sets[way] = [m1, m2];
+    }
+    const n = new THREE.Vector3(), drift = strip(DRIFT[id].flatMap((path, j) => [-1, 1].map(o => { const c = new THREE.CatmullRomCurve3(path.map(([x, y]) => new THREE.Vector3(SX(x), 0.5, SZ(y))), false, "centripetal");
+      return { lane: (j * 0.31 + o * 0.21 + 1) % 1, rep: 1, pts: Array.from({ length: 61 }, (_, k) => { const f = k / 60, p = c.getPointAt(f); c.getTangentAt(f, n); const at2 = s => [p.x - n.z * s, p.y, p.z + n.x * s], off = o * (0.12 + f * 0.1); return [at2(off - 0.035), at2(off + 0.035)]; }) }; })), driftM, scene);
+    return { on: false, force: 0, power: 0, way: "heat", u,
       step(dt) {
-        this.power += ((this.on ? 1 : 0) - this.power) * Math.min(1, dt * 0.8); if (!this.on && this.power < 0.01) this.power = 0;
-        mesh.visible = this.power > 0; u.t.value += dt;
-        u.scale.value = H * renderer.getPixelRatio() / (2 * Math.tan(13 * Math.PI / 180));
-        puffs.forEach((p, i) => {
-          p.age += dt * (0.045 + this.force * 0.04) * 8 / (3 + p.len); if (p.age > 1) { p.age -= 1; p.side = Math.random() * 2 - 1; }
-          const a = p.age, along = 1 - Math.pow(1 - a, 1.4); p.c.getPointAt(along, v); p.c.getTangentAt(along, dir);
-          const off = p.side * (0.42 - 0.12 * Math.min(1, a * 5) + Math.max(0, a - 0.15) * 0.45) + Math.sin(u.t.value * 0.5 + p.spin) * 0.12 * a;
-          pos[i * 3] = v.x - dir.z * off; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z + dir.x * off;
-          look3[i * 3] = (0.55 + 1.35 * Math.sqrt(a)) * p.grow; look3[i * 3 + 2] = p.spin / 6.3;
-          look3[i * 3 + 1] = this.power * Math.min(1, a * 40) * Math.pow(1 - a, 0.8) * (0.17 + 0.18 * Math.exp(-a * 7)) * (0.7 + this.force * 0.5);
-        });
-        geo.attributes.position.needsUpdate = geo.attributes.puff.needsUpdate = true;
-        return this.power > 0;
+        this.power += ((this.on ? 1 : 0) - this.power) * Math.min(1, dt * 1.5); if (!this.on && this.power < 0.01) this.power = 0;
+        for (const w in sets) for (const m of sets[w]) m.visible = this.power > 0 && w === this.way; drift.visible = this.power > 0;
+        u.t.value += dt * (0.2 + this.force * 0.14); u.power.value = this.power * (0.75 + this.force * 0.25);
       } };
   }
 
@@ -236,12 +243,16 @@ function makeScene(canvas, labels, onPick, onView) {
       box: (w, h, t, m, x, y, z) => add(new THREE.BoxGeometry(w, h, t), m, x, y, z),
       disc: (rad, h, m, x, y, z, front) => { const p = add(new THREE.CylinderGeometry(rad, rad, h, 24), m, x, y, z); if (front) p.rotation.x = Math.PI / 2; return p; },
       cone: (r1, r2, h, m, x, y, z, sides = 20) => add(new THREE.CylinderGeometry(r1, r2, h, sides), m, x, y, z),
+      // a four-sided frustum: [width, depth, z offset] at the bottom and the top
+      canopy: ([bw, bd, bz], [tw, td, tz], h, m, y) => { const q = (w, d, z, yy) => [[-w / 2, yy, z + d / 2], [w / 2, yy, z + d / 2], [w / 2, yy, z - d / 2], [-w / 2, yy, z - d / 2]], B = q(bw, bd, bz, 0), T = q(tw, td, tz, h), v = [];
+        for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; v.push(...B[i], ...B[j], ...T[j], ...B[i], ...T[j], ...T[i]); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); geo.computeVertexNormals(); return add(geo, m, 0, y, 0); },
       coil: (rad, tube, m, x, y, z) => { const p = add(new THREE.TorusGeometry(rad, tube, 6, 28), m, x, y, z); p.rotation.x = Math.PI / 2; return p; },
       ring: (rad, tube, m, x, y, z) => add(new THREE.TorusGeometry(rad, tube, 8, 20), m, x, y, z),
     });
     const s = glow(GROUPS[d.group][1], 1); s.position.set(d.at[0], d.at[1] + H, d.at[2]);
     devs[d.id] = { body, hot, s };
-    if (d.id.endsWith("minisplit")) { devs[d.id].air = air(d.id); airs.push(devs[d.id].air); }
+    if (d.id.endsWith("minisplit")) { devs[d.id].air = air(d.id, g, W, D); airs.push(devs[d.id].air); }
   }
   renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
 
@@ -294,8 +305,8 @@ function makeScene(canvas, labels, onPick, onView) {
       o.body.emissiveIntensity = k * k * 0.12 + k * (d.group === "cold" ? 0.45 : 0.1); o.hot.emissiveIntensity = k ? 0.8 + k * 1.3 : 0;
       o.s.material.opacity = k && !o.air ? 0.12 + k * 0.4 : 0; o.s.scale.setScalar(0.7 + k * k * 2.6);
       if (o.air) { const way = modes[d.id], on = w > 60 && (way === "heat" || way === "cool");
-        if (on !== o.air.on) { o.air.on = on; if (still) { o.air.power = on ? 1 : 0; } } o.air.force = k; o.air.u.color.value.setHex(way === "cool" ? 0x3aa8ff : 0xff3c08);
-        o.hot.emissive.setHex(way === "cool" ? 0x3aa8ff : 0xff3c08); o.body.emissive.copy(o.hot.emissive); if (!on) o.hot.emissiveIntensity = 0; } }
+        if (on !== o.air.on) { o.air.on = on; if (still) { o.air.power = on ? 1 : 0; } } o.air.force = k; if (on) o.air.way = way; o.air.u.color.value.setHex(way === "cool" ? 0x3aa8ff : 0xff4a14);
+        o.hot.emissive.setHex(way === "cool" ? 0x3aa8ff : 0xff4a14); o.body.emissive.copy(o.hot.emissive); if (!on) o.hot.emissiveIntensity = 0; } }
   }
   function frame(t) {
     requestAnimationFrame(frame);
