@@ -1,48 +1,54 @@
 /* The house as a cutaway model. Rooms light up with the watts they are using;
    appliances glow, brighter the more they draw.
-   x runs west to east, z north to south, 1 unit is about 3 ft. Kitchen,
-   dining, living room and laundry are placed from Chris's photos (2026-12-24);
-   mudroom and the network closet are still approximate. */
+   Walls, doorways and windows are Chris's own SketchUp plan ("Hudson Lane",
+   the furnished version), in FEET from its southwest corner: x east, y north.
+   Appliances are from his photos and notes of 2026-12-24 where those are
+   newer than the plan. S() turns feet into scene units (3 ft each, z south). */
 "use strict";
+const S3 = 3, SX = x => (x - 18.25) / S3, SZ = y => (21 - y) / S3;
+// ft: [west, south, east, north]
 const ROOMS = {
-  laundry: { name: "Laundry", box: [-6, -6, -2.2, -2.6], temp: "laundry" },
-  dining: { name: "Dining", box: [-2.2, -6, 1.6, -2.6] },
-  mudroom: { name: "Mudroom", box: [1.6, -6, 6, -2.6] },
-  kitchen: { name: "Kitchen", box: [-6, -2.6, -0.5, 1.8] },
-  bathroom: { name: "Bathroom", box: [-0.5, -2.6, 1.4, 1.8], mute: true },
-  master: { name: "Master", box: [1.4, -2.6, 6, 0.2], temp: "master_bedroom" },
-  kids: { name: "Kids", box: [1.4, 0.2, 6, 2.6], mute: true },
-  living: { name: "Living room", box: [-6, 1.8, -0.2, 6], temp: "living_room" },
-  hall: { name: "", box: [-0.2, 1.8, 1.4, 6], mute: true },
-  playroom: { name: "Playroom", box: [1.4, 2.6, 6, 6], mute: true },
+  laundry: { name: "Laundry", ft: [0.75, 32.9, 10.1, 40.9], temp: "laundry" },
+  dining: { name: "Dining", ft: [10.5, 32.9, 21.9, 40.9] },
+  mudroom: { name: "Mudroom", ft: [22.3, 32.9, 35.8, 40.9] },
+  kitchen: { name: "Kitchen", ft: [0.75, 19.1, 19, 32.4] },
+  bathroom: { name: "Bathroom", ft: [19, 19.1, 24.4, 28.9], mute: true },
+  stairs: { name: "Basement stairs", ft: [19, 29.2, 28, 32.4], mute: true },
+  master: { name: "Master", ft: [24.4, 19.1, 35.8, 32.4], temp: "master_bedroom" },
+  kids: { name: "Kids", ft: [20, 9.3, 35.8, 18.8], mute: true },
+  living: { name: "Living room", ft: [0.75, 5.4, 19.6, 18.8], temp: "living_room" },
+  playroom: { name: "Playroom", ft: [20, 1.3, 35.8, 8.8], mute: true },
 };
-// at: [x, y, z] of the middle of the base; size: [w, h, d]
+for (const r of Object.values(ROOMS)) r.box = [SX(r.ft[0]), SZ(r.ft[3]), SX(r.ft[2]), SZ(r.ft[1])];
+// at: [x ft, height of the base, y ft] of the middle; size: [east-west ft, height, north-south ft]
+// (heights are scene units, a counter is 0.85)
 const DEVICES = [
-  { id: "living_room_minisplit", name: "Living room mini split", short: "Mini split", room: "living", group: "heat", at: [-5.8, 0.95, 4.75], size: [0.26, 0.36, 1.3], defrost: "living_room_mini_split_defrosting" },
-  { id: "master_minisplit", name: "Master mini split", short: "Mini split", room: "master", group: "heat", at: [5.8, 0.95, -1.2], size: [0.26, 0.36, 1.1], defrost: "master_mini_split_defrosting" },
+  { id: "living_room_minisplit", name: "Living room mini split", short: "Mini split", room: "living", group: "heat", at: [1.1, 0.95, 8.3], size: [0.8, 0.36, 3.2], defrost: "living_room_mini_split_defrosting" },
+  { id: "master_minisplit", name: "Master mini split", short: "Mini split", room: "master", group: "heat", at: [35.4, 0.95, 26.2], size: [0.8, 0.36, 2.9], defrost: "master_mini_split_defrosting" },
   // Still called "camper" in Home Assistant. The clamp moved to R11 (garage)
   // on 2026-12-20: a steady ~85 W resistive load, taken to be a heat tape.
   { id: "camper", name: "Garage heat tape", room: null, group: "heat", at: null },
-  { id: "water_heater", name: "Water heater", room: "laundry", group: "water", at: [-5.6, 0, -3.02], size: [0.62, 1.35, 0.62], round: true },
-  { id: "stove", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [-5.55, 0, -1.6], size: [0.78, 0.88, 0.95] },
-  { id: "microwave", name: "Microwave", room: "kitchen", group: "home", at: [-2.6, 0.85, -2.2], size: [0.6, 0.36, 0.45] },
-  { id: "kettle", below: true, name: "Kettle", room: "kitchen", group: "home", at: [-4.1, 0.85, 1.42], size: [0.26, 0.34, 0.26], round: true },
-  { id: "toaster", name: "Toaster", room: "kitchen", group: "home", at: [-3.5, 0.85, 1.42], size: [0.44, 0.26, 0.3] },
-  { id: "dishwasher", name: "Dishwasher", room: "kitchen", group: "home", at: [-5.55, 0, 0.68], size: [0.75, 0.82, 0.78] },
-  { id: "island_outlets", name: "Island outlets", short: "Island", room: "kitchen", group: "home", at: [-3.9, 0, -0.35], size: [0.8, 0.85, 1.6] },
-  { id: "kitchen_corner_outlets", name: "Kitchen corner outlets", short: "Corner outlets", room: "kitchen", group: "home", at: [-5.15, 0.85, 1.4], size: [0.7, 0.4, 0.45] },
+  { id: "water_heater", name: "Water heater", room: "laundry", group: "water", at: [4.7, 0, 34.2], size: [1.95, 1.4, 1.95], round: true },
+  { id: "stove", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [1.85, 0, 29.65], size: [2.2, 0.88, 2.5] },
+  { id: "microwave", below: true, name: "Microwave", room: "kitchen", group: "home", at: [12, 0.85, 31.5], size: [1.7, 0.36, 1.3] },
+  { id: "kettle", below: true, name: "Kettle", room: "kitchen", group: "home", at: [6, 0.85, 19.9], size: [0.75, 0.34, 0.75], round: true },
+  { id: "toaster", name: "Toaster", room: "kitchen", group: "home", at: [7.7, 0.85, 19.9], size: [1.2, 0.26, 0.9] },
+  { id: "dishwasher", name: "Dishwasher", room: "kitchen", group: "home", at: [1.75, 0, 22.3], size: [2, 0.82, 2] },
+  { id: "island_outlets", name: "Island outlets", short: "Island", room: "kitchen", group: "home", at: [6.75, 0, 26.9], size: [2, 0.85, 3.7] },
+  { id: "kitchen_corner_outlets", name: "Kitchen corner outlets", short: "Corner outlets", room: "kitchen", group: "home", at: [2.3, 0.85, 20], size: [1.9, 0.4, 1.2] },
   { id: "oven_outlet_right", name: "Behind-oven outlet", room: "kitchen", group: "home", at: null },
-  { id: "dryer", name: "Dryer", room: "laundry", group: "home", at: [-5.52, 0, -4.5], size: [0.8, 0.9, 0.8] },
-  { id: "washer", name: "Washer", room: "laundry", group: "home", at: [-5.52, 0, -5.4], size: [0.8, 0.9, 0.8] },
-  { id: "kitchen_fridge_unit", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [-3.6, 0, -2.12], size: [0.9, 1.4, 0.8], run: "kitchen_fridge_compressor" },
-  { id: "dining_fridge", name: "Dining fridge", short: "Fridge", room: "dining", group: "cold", at: [-1.72, 0, -3.35], size: [0.78, 1.42, 0.8], temp: "dining_fridge" },
-  { id: "laundry_freezer", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [-2.65, 0, -5.05], size: [0.72, 0.75, 1.4] },
-  { id: "dining_freezer", name: "Dining freezer", short: "Freezer", room: "dining", group: "cold", at: [-1.75, 0, -4.95], size: [0.72, 0.78, 1.7] },
-  { id: "mudroom_freezer", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [3.6, 0, -3.1], size: [1.9, 0.8, 0.8] },
-  { id: "pc_closet", name: "Network closet", room: "master", group: "rest", at: [1.9, 0, -0.4], size: [0.7, 1.2, 0.7] },
+  { id: "dryer", name: "Dryer", room: "laundry", group: "home", at: [2.05, 0, 36.7], size: [2.5, 0.9, 2.45] },
+  { id: "washer", name: "Washer", room: "laundry", group: "home", at: [2.05, 0, 39.4], size: [2.5, 0.9, 2.45] },
+  { id: "kitchen_fridge_unit", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [9.95, 0, 31.05], size: [2.6, 1.4, 2.5], run: "kitchen_fridge_compressor" },
+  { id: "dining_fridge", name: "Dining fridge", short: "Fridge", room: "dining", group: "cold", at: [11.8, 0, 34.7], size: [2.5, 1.42, 2.4], temp: "dining_fridge" },
+  { id: "laundry_freezer", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [8.9, 0, 38.5], size: [2, 0.8, 4] },
+  { id: "dining_freezer", name: "Dining freezer", short: "Freezer", room: "dining", group: "cold", at: [11.75, 0, 38.6], size: [2.3, 0.8, 4] },
+  { id: "mudroom_freezer", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [32.6, 0, 34.1], size: [4.6, 0.8, 2.2] },
+  { id: "pc_closet", name: "Network closet", room: "master", group: "rest", at: [26.4, 0.55, 30.8], size: [2.4, 0.85, 2.2] },
   { id: "master_bath_outlets_only", name: "Master and bath outlets", room: "master", group: "rest", at: null },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
 ];
+for (const d of DEVICES) if (d.at) { d.at = [SX(d.at[0]), d.at[1], SZ(d.at[2])]; d.size = [d.size[0] / S3, d.size[1], d.size[2] / S3]; }
 const GROUPS = {
   rest: ["Always on and other", "#56647a"], cold: ["Fridges and freezers", "#8a7be0"], heat: ["Heating", "#d97036"],
   water: ["Hot water", "#3f8fd6"], home: ["Kitchen and laundry", "#b08a1e"],
@@ -77,11 +83,12 @@ function makeScene(canvas, labels, onPick) {
   fr.addColorStop(0, "#fff"); fr.addColorStop(1, "#000"); f2.fillStyle = fr; f2.fillRect(0, 0, 256, 256);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(21, 64), mat(0x35425a, { alphaMap: new THREE.CanvasTexture(fc), transparent: true }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.36; ground.receiveShadow = true; scene.add(ground);
-  box(12.7, 0.35, 12.7, mat(0x4a5468), 0, -0.36, 0);
+  const slab = mat(0x4a5468), block = (x1, y1, x2, y2, h, m, y = 0) => box((x2 - x1) / S3, h, (y2 - y1) / S3, m, SX((x1 + x2) / 2), y, SZ((y1 + y2) / 2));
+  block(-0.5, 4.2, 19.3, 42.1, 0.35, slab, -0.36); block(19.3, 0, 37, 42.1, 0.35, slab, -0.36);
 
   // rooms
   const wallM = mat(0xc9cedb), lit = {};
-  const wall = (x1, z1, x2, z2, h = 1.5) => { const t = 0.14; box(Math.abs(x2 - x1) + t, h, Math.abs(z2 - z1) + t, wallM, (x1 + x2) / 2, 0, (z1 + z2) / 2); };
+  const wall = (x1, y1, x2, y2, h = 1.5) => { const t = 0.22; block(Math.min(x1, x2) - t, Math.min(y1, y2) - t, Math.max(x1, x2) + t, Math.max(y1, y2) + t, h, wallM); };
   for (const [id, r] of Object.entries(ROOMS)) {
     const [x1, z1, x2, z2] = r.box, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
     {
@@ -93,33 +100,37 @@ function makeScene(canvas, labels, onPick) {
     }
     r.anchor = new THREE.Vector3(cx, 0.2, cz + 0.35);
   }
-  // outer walls: low at the front (south) so the view in stays open
-  wall(-6, -6, 6, -6, 1.75); wall(-6, -6, -6, 6, 1.5); wall(6, -6, 6, 6, 1.5); wall(-6, 6, 6, 6, 0.55);
-  // inner walls, with gaps for doorways
-  wall(-6, -2.6, -5.1, -2.6, 0.8); wall(-4.2, -2.6, -2.1, -2.6, 0.8); wall(-0.8, -2.6, 0, -2.6); wall(1, -2.6, 6, -2.6);
-  wall(-2.2, -6, -2.2, -2.6); wall(1.6, -6, 1.6, -3.7);
-  wall(-0.5, -2.6, -0.5, 1.8); wall(1.4, -2.6, 1.4, -1.2); wall(1.4, -0.3, 1.4, 1.2);
-  wall(1.4, 0.2, 6, 0.2); wall(1.4, 2.6, 6, 2.6); wall(-6, 1.8, -2.3, 1.8, 0.8); /* cut low to show the counter behind it */ wall(-0.5, 1.8, 0.4, 1.8); wall(1.4, 3.6, 1.4, 6);
-  // windows (from the photos; the two in the master from Chris's description)
+  // outer walls: low on the south side so the view in stays open
+  wall(0.5, 41.15, 36.05, 41.15, 1.75); wall(0.5, 5.2, 0.5, 41.15); wall(36.05, 1, 36.05, 35.4); wall(36.05, 38.4, 36.05, 41.15);
+  wall(0.5, 5.2, 19.8, 5.2, 0.5); wall(19.8, 1, 36.05, 1, 0.5); wall(19.8, 1, 19.8, 5.2, 0.5);
+  // inner walls; the ones cut low would hide a counter or the closet
+  wall(0.5, 32.65, 6.1, 32.65, 0.8); wall(8.6, 32.65, 13, 32.65, 0.8); wall(15.8, 32.65, 36, 32.65);
+  wall(10.3, 32.65, 10.3, 41); wall(22.1, 32.65, 22.1, 35.7); wall(22.1, 38.2, 22.1, 41);
+  wall(19, 23.8, 19, 29.1); wall(19, 19, 19, 21); wall(24.4, 23.8, 24.4, 29.1); wall(24.4, 19, 24.4, 21);
+  wall(19, 29.1, 24.4, 29.1); wall(24.4, 29.1, 28, 29.1, 0.55); wall(28, 29.1, 28, 32.6, 0.55);
+  wall(0.5, 18.95, 11, 18.95, 0.8); wall(16.1, 18.95, 24.4, 18.95); wall(27.5, 18.95, 36, 18.95);
+  wall(19.8, 12.3, 19.8, 18.95); wall(19.8, 8.7, 19.8, 9.4); wall(19.8, 9.05, 36, 9.05);
+  // windows
   const glass = new THREE.MeshStandardMaterial({ color: 0xa9cdf2, emissive: 0x7fb0e6, emissiveIntensity: 0.35, transparent: true, opacity: 0.75, roughness: 0.2 });
-  const pane = (x, z, w, h, d, y = 0.6) => { const g = box(w, h, d, glass, x, y, z); g.castShadow = false; };
-  pane(-6, -0.4, 0.2, 0.8, 0.95); pane(-6, 3.3, 0.2, 0.85, 0.95); pane(-0.2, -6, 1.2, 0.8, 0.2, 0.75);
-  pane(6, -2.1, 0.2, 0.8, 0.6); pane(6, -0.3, 0.2, 0.8, 0.6);
-  for (const [x, w] of [[-4.35, 0.6], [-3.4, 1.2], [-2.45, 0.6]]) pane(x, 6, w, 0.8, 0.08, 0.55);
-  box(0.12, 0.8, 0.45, mat(0x5b6577), -5.88, 0.5, -3.72); // breaker panel: where the power comes in
-  // counters and a little furniture for scale
-  const counter = mat(0x6f665b), soft = mat(0x55637c), sink = mat(0xdfe5ee);
-  box(0.75, 0.85, 1.35, counter, -5.55, 0, -0.42); box(0.5, 0.05, 0.85, sink, -5.5, 0.84, -0.4); // sink run
-  box(3, 0.85, 0.7, counter, -4.45, 0, 1.42); box(0.75, 1.45, 0.65, counter, -2.62, 0, 1.42);     // toaster run, pantry
-  box(1.7, 0.85, 0.7, counter, -2.65, 0, 0.1); box(0.9, 0.85, 0.65, counter, -2.6, 0, -2.2);      // peninsula leg, microwave stand
-  box(2.8, 0.42, 0.85, soft, -3.4, 0, 5.4);
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 28), counter); table.position.set(0.55, 0.7, -4.3); table.castShadow = true; scene.add(table);
-  box(0.25, 0.65, 0.25, counter, 0.55, 0, -4.3);
-  box(1.5, 0.4, 1.5, soft, 3.7, 0, -1.8); box(1.5, 0.4, 0.8, soft, 5, 0, 1.9);
+  const pane = (x1, y1, x2, y2, y = 0.6, h = 0.8) => { block(x1, y1, x2, y2, h, glass, y).castShadow = false; };
+  pane(0.2, 24.3, 0.8, 27); pane(0.2, 11, 0.8, 13.8); pane(12.8, 40.85, 16.7, 41.45, 0.75); pane(23.5, 40.85, 29.9, 41.45, 0.75);
+  pane(35.75, 28.6, 36.35, 30.6); pane(35.75, 21.4, 36.35, 23.9); pane(35.75, 12.6, 36.35, 15.4);
+  for (const [a, b] of [[6, 7.8], [7.95, 11.85], [12, 13.8]]) pane(a, 5.1, b, 5.3, 0.5);
+  block(0.75, 33.1, 1.2, 34.8, 0.8, mat(0x5b6577), 0.5); // breaker panel: where the power comes in
+  // counters, fixtures and a little furniture for scale
+  const counter = mat(0x6f665b), soft = mat(0x55637c), white = mat(0xdfe5ee);
+  block(0.75, 23.3, 2.75, 28.35, 0.85, counter); block(1, 24.4, 2.4, 26.9, 0.05, white, 0.84); block(0.75, 19.15, 2.75, 21.3, 0.85, counter);
+  block(2.75, 19.15, 8.8, 21.1, 0.85, counter); block(8.8, 19.15, 10.8, 21.1, 1.45, counter);        // toaster run, pantry
+  block(7.75, 25.05, 11.5, 27, 0.85, counter); block(11.3, 30.5, 12.9, 32.3, 0.85, counter);         // peninsula leg, microwave stand
+  block(19.4, 24, 21.7, 28.8, 0.4, white); block(22.2, 26.8, 23.6, 28.8, 0.35, white); block(21.7, 19.3, 24.1, 21, 0.7, white);
+  block(7, 5.7, 13.2, 8.3, 0.42, soft); block(30.6, 25.6, 35, 32.2, 0.4, soft); block(27.9, 9.4, 35.7, 13, 0.4, soft);
+  block(19.4, 29.4, 24.2, 32.3, 0.06, mat(0x2a3040), 0.02);                                          // the stairwell
+  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 28), counter); table.position.set(SX(18.2), 0.7, SZ(37)); table.castShadow = true; scene.add(table);
+  block(17.8, 36.6, 18.6, 37.4, 0.65, counter);
 
   // trees
   const treeM = mat(0x2c4348), trunk = mat(0x3b3230);
-  for (const [x, z, s] of [[9.6, -7.2, 1.25], [11.6, 2.2, 1.5], [2.4, -10.6, 1.2], [-11, 3.4, 1.15]]) {
+  for (const [x, z, s] of [[9.6, -7.2, 1.25], [11.6, 2.2, 1.5], [2.4, -11.2, 1.2], [-11, 3.4, 1.15]]) {
     box(0.2 * s, 0.7 * s, 0.2 * s, trunk, x, -0.36, z);
     for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry((1.1 - i * 0.27) * s, 1.35 * s, 7), treeM); c.position.set(x, (0.75 + i * 0.72) * s, z); c.castShadow = true; scene.add(c); }
   }
