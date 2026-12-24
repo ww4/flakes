@@ -1,7 +1,7 @@
 /* The house as a cutaway model. Rooms light up with the watts they are using;
    appliances glow, brighter the more they draw.
    x runs west to east, z north to south, 1 unit is about 3 ft. Kitchen,
-   dining and living room are placed from Chris's photos (2026-12-24); laundry,
+   dining, living room and laundry are placed from Chris's photos (2026-12-24);
    mudroom and the network closet are still approximate. */
 "use strict";
 const ROOMS = {
@@ -23,20 +23,20 @@ const DEVICES = [
   // Still called "camper" in Home Assistant. The clamp moved to R11 (garage)
   // on 2026-12-20: a steady ~85 W resistive load, taken to be a heat tape.
   { id: "camper", name: "Garage heat tape", room: null, group: "heat", at: null },
-  { id: "water_heater", name: "Water heater", room: "laundry", group: "water", at: [-5.4, 0, -5.4], size: [0.62, 1.35, 0.62], round: true },
+  { id: "water_heater", name: "Water heater", room: "laundry", group: "water", at: [-5.6, 0, -3.02], size: [0.62, 1.35, 0.62], round: true },
   { id: "stove", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [-5.55, 0, -1.6], size: [0.78, 0.88, 0.95] },
-  { id: "microwave", name: "Microwave", room: "kitchen", group: "home", at: [-2.75, 0.85, -2.2], size: [0.62, 0.36, 0.45] },
+  { id: "microwave", name: "Microwave", room: "kitchen", group: "home", at: [-2.6, 0.85, -2.2], size: [0.6, 0.36, 0.45] },
   { id: "kettle", below: true, name: "Kettle", room: "kitchen", group: "home", at: [-4.1, 0.85, 1.42], size: [0.26, 0.34, 0.26], round: true },
   { id: "toaster", name: "Toaster", room: "kitchen", group: "home", at: [-3.5, 0.85, 1.42], size: [0.44, 0.26, 0.3] },
   { id: "dishwasher", name: "Dishwasher", room: "kitchen", group: "home", at: [-5.55, 0, 0.68], size: [0.75, 0.82, 0.78] },
   { id: "island_outlets", name: "Island outlets", short: "Island", room: "kitchen", group: "home", at: [-3.9, 0, -0.35], size: [0.8, 0.85, 1.6] },
   { id: "kitchen_corner_outlets", name: "Kitchen corner outlets", short: "Corner outlets", room: "kitchen", group: "home", at: [-5.15, 0.85, 1.4], size: [0.7, 0.4, 0.45] },
   { id: "oven_outlet_right", name: "Behind-oven outlet", room: "kitchen", group: "home", at: null },
-  { id: "dryer", name: "Dryer", room: "laundry", group: "home", at: [-4.4, 0, -5.5], size: [0.8, 0.9, 0.75] },
-  { id: "washer", name: "Washer", room: "laundry", group: "home", at: [-3.5, 0, -5.5], size: [0.8, 0.9, 0.75] },
-  { id: "kitchen_fridge_unit", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [-4.05, 0, -2.12], size: [0.95, 1.4, 0.8], run: "kitchen_fridge_compressor" },
+  { id: "dryer", name: "Dryer", room: "laundry", group: "home", at: [-5.52, 0, -4.5], size: [0.8, 0.9, 0.8] },
+  { id: "washer", name: "Washer", room: "laundry", group: "home", at: [-5.52, 0, -5.4], size: [0.8, 0.9, 0.8] },
+  { id: "kitchen_fridge_unit", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [-3.6, 0, -2.12], size: [0.9, 1.4, 0.8], run: "kitchen_fridge_compressor" },
   { id: "dining_fridge", name: "Dining fridge", short: "Fridge", room: "dining", group: "cold", at: [-1.72, 0, -3.35], size: [0.78, 1.42, 0.8], temp: "dining_fridge" },
-  { id: "laundry_freezer", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [-2.7, 0, -3.8], size: [0.75, 0.75, 1.5] },
+  { id: "laundry_freezer", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [-2.65, 0, -5.05], size: [0.72, 0.75, 1.4] },
   { id: "dining_freezer", name: "Dining freezer", short: "Freezer", room: "dining", group: "cold", at: [-1.75, 0, -4.95], size: [0.72, 0.78, 1.7] },
   { id: "mudroom_freezer", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [3.6, 0, -3.1], size: [1.9, 0.8, 0.8] },
   { id: "pc_closet", name: "Network closet", room: "master", group: "rest", at: [1.9, 0, -0.4], size: [0.7, 1.2, 0.7] },
@@ -69,7 +69,7 @@ function makeScene(canvas, labels, onPick) {
   gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(.18, "rgba(255,255,255,.5)"); gr.addColorStop(.5, "rgba(255,255,255,.12)"); gr.addColorStop(1, "rgba(255,255,255,0)");
   g2.fillStyle = gr; g2.fillRect(0, 0, 128, 128);
   const glowTex = new THREE.CanvasTexture(gc);
-  const glow = (color, s) => { const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false })); p.scale.setScalar(s); scene.add(p); return p; };
+  const glow = (color, s) => { const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true, toneMapped: false })); p.scale.setScalar(s); scene.add(p); return p; };
 
   // ground, fading out into the page
   const fc = document.createElement("canvas"); fc.width = fc.height = 256;
@@ -96,7 +96,7 @@ function makeScene(canvas, labels, onPick) {
   // outer walls: low at the front (south) so the view in stays open
   wall(-6, -6, 6, -6, 1.75); wall(-6, -6, -6, 6, 1.5); wall(6, -6, 6, 6, 1.5); wall(-6, 6, 6, 6, 0.55);
   // inner walls, with gaps for doorways
-  wall(-6, -2.6, -2.1, -2.6); wall(-0.8, -2.6, 0, -2.6); wall(1, -2.6, 6, -2.6);
+  wall(-6, -2.6, -5.1, -2.6, 0.8); wall(-4.2, -2.6, -2.1, -2.6, 0.8); wall(-0.8, -2.6, 0, -2.6); wall(1, -2.6, 6, -2.6);
   wall(-2.2, -6, -2.2, -2.6); wall(1.6, -6, 1.6, -3.7);
   wall(-0.5, -2.6, -0.5, 1.8); wall(1.4, -2.6, 1.4, -1.2); wall(1.4, -0.3, 1.4, 1.2);
   wall(1.4, 0.2, 6, 0.2); wall(1.4, 2.6, 6, 2.6); wall(-6, 1.8, -2.3, 1.8, 0.8); /* cut low to show the counter behind it */ wall(-0.5, 1.8, 0.4, 1.8); wall(1.4, 3.6, 1.4, 6);
@@ -106,11 +106,12 @@ function makeScene(canvas, labels, onPick) {
   pane(-6, -0.4, 0.2, 0.8, 0.95); pane(-6, 3.3, 0.2, 0.85, 0.95); pane(-0.2, -6, 1.2, 0.8, 0.2, 0.75);
   pane(6, -2.1, 0.2, 0.8, 0.6); pane(6, -0.3, 0.2, 0.8, 0.6);
   for (const [x, w] of [[-4.35, 0.6], [-3.4, 1.2], [-2.45, 0.6]]) pane(x, 6, w, 0.8, 0.08, 0.55);
+  box(0.12, 0.8, 0.45, mat(0x5b6577), -5.88, 0.5, -3.72); // breaker panel: where the power comes in
   // counters and a little furniture for scale
   const counter = mat(0x6f665b), soft = mat(0x55637c), sink = mat(0xdfe5ee);
   box(0.75, 0.85, 1.35, counter, -5.55, 0, -0.42); box(0.5, 0.05, 0.85, sink, -5.5, 0.84, -0.4); // sink run
   box(3, 0.85, 0.7, counter, -4.45, 0, 1.42); box(0.75, 1.45, 0.65, counter, -2.62, 0, 1.42);     // toaster run, pantry
-  box(1.7, 0.85, 0.7, counter, -2.65, 0, 0.1); box(0.9, 0.85, 0.65, counter, -2.75, 0, -2.2);      // peninsula leg, microwave stand
+  box(1.7, 0.85, 0.7, counter, -2.65, 0, 0.1); box(0.9, 0.85, 0.65, counter, -2.6, 0, -2.2);      // peninsula leg, microwave stand
   box(2.8, 0.42, 0.85, soft, -3.4, 0, 5.4);
   const table = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 28), counter); table.position.set(0.55, 0.7, -4.3); table.castShadow = true; scene.add(table);
   box(0.25, 0.65, 0.25, counter, 0.55, 0, -4.3);
@@ -179,9 +180,9 @@ function makeScene(canvas, labels, onPick) {
   }
   function paint() {
     const room = {}; for (const d of DEVICES) if (d.room) room[d.room] = (room[d.room] || 0) + (W[d.id] || 0);
-    for (const id in lit) { const k = level(room[id] || 0); lit[id].floor.emissiveIntensity = k * k * 0.42; if (lit[id].light) lit[id].light.intensity = k * k * 26; }
+    for (const id in lit) { const k = level(room[id] || 0); lit[id].floor.emissiveIntensity = k * k * 0.42; if (lit[id].light) lit[id].light.intensity = k * k * 18; }
     for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > 4 ? level(w) : 0;
-      { o.m.emissiveIntensity = k * k * 2 + k * 0.5; o.s.material.opacity = k ? 0.3 + k * 0.7 : 0; o.s.scale.setScalar(0.8 + k * k * 5); } }
+      { o.m.emissiveIntensity = k * k * 1.3 + k * 0.5; o.s.material.opacity = k ? 0.3 + k * 0.7 : 0; o.s.scale.setScalar(0.8 + k * k * 5); } }
   }
   function frame(t) {
     requestAnimationFrame(frame);
