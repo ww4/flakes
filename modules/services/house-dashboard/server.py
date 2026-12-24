@@ -189,7 +189,8 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
         c = min((off / 0.7) ** 2, 12 if readings == 1 else 40) * min(readings, 4) / 2
         return c + (0.0 if q is None else min(((q - want_q) / 1.5) ** 2, 20))
 
-    cost, back = {n: 0.0 for n in STATES}, []
+    # start from dark, so the first level gets the simplest explanation
+    cost, back = {n: sum(p for i, p in enumerate(FLIP) if n >> i & 1) for n in STATES}, []
     for a, z, w, readings in runs:
         qs = [q for t, (seen, q) in var.items() if a <= t <= z and abs(seen - w) < 1]
         came = {n: n for n in STATES}
