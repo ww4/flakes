@@ -131,6 +131,58 @@ def stove(start: int, end: int, bucket: int) -> list[dict[str, float]]:
     return out
 
 
+# The overhead lights on breaker R12 share one clamp. Chris switched each one
+# off and on by itself on 2026-12-24 while it was read every 5 s. "other" was on
+# that circuit the same afternoon until 15:14 and has not been identified.
+LIGHTS = {"sink": 21.4, "kitchen": 16.5, "bathroom": 9.0, "bedroom": 18.1, "other": 44.5}
+LIGHTS_BASE = 1.2  # left over with all of them accounted for: 0.7 settled, 1.7 just after a switch
+LIGHT_SETS = [(LIGHTS_BASE + sum(LIGHTS[k] for i, k in enumerate(LIGHTS) if n >> i & 1), n) for n in range(2 ** len(LIGHTS))]
+
+
+def lights(start: int, end: int) -> list[tuple[int, int, tuple[str, ...]]]:
+    """(from, to, lights on), oldest first.
+
+    One level is not always enough: the kitchen's and the bedroom's four-bulb
+    lights are 1.6 W apart, and a light draws up to 1 W extra for its first
+    minute. So this looks for the cheapest story over the whole stretch, where
+    it costs something to be off from a level and something to flip a switch
+    (a small Viterbi search over the 32 combinations)."""
+    found = prom("query_range", query='homeassistant_sensor_power_w{entity="sensor.overhead_lights_power"}', start=start, end=end, step=15)
+    if not found:
+        return []
+    runs: list[list[float]] = []  # [from, to, mean, readings]
+    for ts, v in found[0]["values"]:
+        t, w = int(ts), float(v)
+        if runs and abs(w - runs[-1][2]) < 0.8 and t - runs[-1][1] <= 60:
+            r = runs[-1]
+            r[1], r[2], r[3] = t, r[2] + (w - r[2]) / (r[3] + 1), r[3] + 1
+        else:
+            runs.append([t, t, w, 1])
+    flip = [[2.0 * (a ^ b).bit_count() for b in range(len(LIGHT_SETS))] for a in range(len(LIGHT_SETS))]
+    cost, back = [0.0] * len(LIGHT_SETS), []
+    for _, _, w, n in runs:
+        came = [min(range(len(cost)), key=lambda a: cost[a] + flip[a][b]) for b in range(len(cost))]
+        # one reading may have caught a switch halfway, so it counts for little
+        cost = [cost[came[b]] + flip[came[b]][b] + min(((w - total) / 0.7) ** 2, 40) * min(n, 4) / 2 for total, b in LIGHT_SETS]
+        back.append(came)
+    state, states = min(range(len(cost)), key=cost.__getitem__), []
+    for came in reversed(back):
+        states.append(state)
+        state = came[state]
+    return [(int(r[0]), int(r[1]), tuple(k for i, k in enumerate(LIGHTS) if n >> i & 1)) for r, n in zip(runs, reversed(states))]
+
+
+def lights_by_step(start: int, end: int, step: int) -> list[list[str]]:
+    """What was on at each step of the day (what held longest in it)."""
+    held: list[dict[tuple[str, ...], int]] = [{} for _ in range((end - start) // step + 1)]
+    for a, z, on in lights(start, end):
+        for t in range(a, z + 15, 15):
+            if t <= end:
+                h = held[(t - start) // step]
+                h[on] = h.get(on, 0) + 1
+    return [list(max(h, key=h.__getitem__)) if h else [] for h in held]
+
+
 def now() -> Json:
     t = time.time()
     states = prom("query", query="homeassistant_binary_sensor_state")
@@ -149,6 +201,7 @@ def now() -> Json:
         "on": [short(r["metric"], "") for r in states if r["value"][1] == "1"],
         # The last two minutes: an element between its on cycles is still in use.
         "stove": stove(int(t) - 120, int(t), 121)[0],
+        "lights": list(lit[-1][2]) if (lit := lights(int(t) - 43200, int(t))) and t - lit[-1][1] < 120 else [],
         "tv": tv_playing(),
         "setpoint": fahrenheit(target[0]["value"][1]) if target else None,
         "mode": mode[0]["metric"]["mode"] if mode else None,
@@ -185,6 +238,7 @@ def day() -> Json:
         "watts": series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1)),
         "temps": series(TEMP, "_thermometer_temperature", fahrenheit),
         "stove": stove(start, end, STEP),
+        "lights": lights_by_step(start, end, STEP),
         "cooling": next(iter(series(MODE.replace("}", ',mode="cool"}'), "", float).values()), None),
         "stereo": next(iter(series('homeassistant_binary_sensor_state{entity="binary_sensor.stereo_on"}', "", float).values()), None),
         "today": energy,
