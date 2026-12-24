@@ -120,6 +120,15 @@ in
         unique_id = "stereo_idle";
         default_entity_id = "binary_sensor.stereo_idle";
         state = idleTemplate;
+      }
+      # On/off as a number, for Prometheus (its exporter drops text states).
+      # Read by house-dashboard, which lights the receiver in its house model.
+      {
+        name = "Stereo on";
+        unique_id = "stereo_on";
+        default_entity_id = "binary_sensor.stereo_on";
+        state = "{{ is_state('sensor.stereo', 'On') }}";
+        availability = "{{ has_value('sensor.stereo') }}";
       }];
     }];
 

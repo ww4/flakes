@@ -32,6 +32,7 @@ PORT = int(os.environ.get("HOUSE_DASHBOARD_PORT", "9211"))
 WEB = Path(os.environ["HOUSE_DASHBOARD_WEB"]).resolve()
 PROM = os.environ.get("HOUSE_DASHBOARD_PROMETHEUS", "http://127.0.0.1:9090")
 OWEN = os.environ.get("HOUSE_DASHBOARD_OWEN", "http://127.0.0.1:9208")
+ROKU = os.environ.get("HOUSE_DASHBOARD_ROKU", "http://127.0.0.1:8793")
 RATE = float(os.environ.get("HOUSE_DASHBOARD_RATE", "0.124"))
 STEP = 300
 # Named, not the process's TZ: with no zone files in reach TZ silently means
@@ -42,8 +43,8 @@ log = logging.getLogger("house-dashboard")
 Json = dict[str, Any]
 
 
-def fetch(url: str) -> Any:
-    with urllib.request.urlopen(url, timeout=15) as r:
+def fetch(url: str, timeout: float = 15) -> Any:
+    with urllib.request.urlopen(url, timeout=timeout) as r:
         return json.load(r)
 
 
@@ -68,6 +69,16 @@ TEMP = 'homeassistant_sensor_temperature_celsius{entity=~".+_thermometer_tempera
 MODE = 'homeassistant_climate_mode{entity="climate.living_room_mini_split"}'
 
 
+def tv_playing() -> bool | None:
+    """Is the Roku playing something? None if it can't be asked: the TV is
+    decoration here, so a Roku off the network must not break the page."""
+    try:
+        return bool(fetch(f"{ROKU}/player", timeout=3).get("playing"))
+    except (OSError, ValueError) as e:
+        log.info("roku: %r", e)
+        return None
+
+
 def now() -> Json:
     t = time.time()
     states = prom("query", query="homeassistant_binary_sensor_state")
@@ -84,6 +95,7 @@ def now() -> Json:
         "humidity": {short(r["metric"], "_thermometer_humidity"): float(r["value"][1])
                      for r in prom("query", query='homeassistant_sensor_humidity_percent{entity=~".+_thermometer_humidity"}')},
         "on": [short(r["metric"], "") for r in states if r["value"][1] == "1"],
+        "tv": tv_playing(),
         "setpoint": fahrenheit(target[0]["value"][1]) if target else None,
         "mode": mode[0]["metric"]["mode"] if mode else None,
         "sunrise": sun.get("sun_next_rising"),
@@ -119,6 +131,7 @@ def day() -> Json:
         "watts": series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1)),
         "temps": series(TEMP, "_thermometer_temperature", fahrenheit),
         "cooling": next(iter(series(MODE.replace("}", ',mode="cool"}'), "", float).values()), None),
+        "stereo": next(iter(series('homeassistant_binary_sensor_state{entity="binary_sensor.stereo_on"}', "", float).values()), None),
         "today": energy,
     }
 

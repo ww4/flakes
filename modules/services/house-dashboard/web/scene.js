@@ -177,15 +177,21 @@ function makeScene(canvas, labels, onPick, onView) {
   block(8.8, 19.15, 10.8, 21.1, 1.45, cab); block(9.77, 21.08, 9.85, 21.14, 1.35, seam, 0.05);                                  // tall pantry
   block(1, 24.4, 2.4, 26.9, 0.03, white, 0.84); block(1.15, 24.6, 2.25, 25.55, 0.012, mat(0xaab3c0), 0.866); block(1.15, 25.75, 2.25, 26.7, 0.012, mat(0xaab3c0), 0.866); block(0.9, 25.55, 1.1, 25.75, 0.3, black, 0.85); // double sink, faucet
   // living room, north wall: TV with the stereo shelf above, west of the kitchen opening
-  block(3.9, 18.75, 10.2, 19.15, 1.06, wallM); block(5.7, 18.45, 9.1, 18.68, 0.56, black, 0.36); block(5.8, 18.4, 9, 18.47, 0.5, mat(0x2b3442, { roughness: 0.15, metalness: 0.3 }), 0.39);
-  block(4.2, 17.6, 9.9, 18.7, 0.035, white, 1.02); for (const x of [5.1, 8.9]) block(x - 0.06, 17.9, x + 0.06, 18.7, 0.16, white, 0.87);
-  const speaker = mat(0x3a241b); for (const x of [4.9, 8.95]) { block(x - 0.45, 17.65, x + 0.45, 18.6, 0.36, speaker, 1.055); for (const [y, q] of [[1.15, 0.1], [1.32, 0.055]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(q, q, 0.02, 20), black); c.rotation.x = Math.PI / 2; c.position.set(SX(x), y, SZ(17.64)); scene.add(c); } }
-  block(6, 17.7, 7.9, 18.6, 0.15, black, 1.055); for (const x of [7.05, 7.35]) block(x - 0.07, 17.64, x + 0.07, 17.72, 0.05, mat(0x7d8794), 1.1);
-  // wood stove in the northwest corner, pipe up to its ceiling box
-  block(1.3, 15.7, 3.9, 18.3, 0.03, mat(0x59606c), 0); block(1.6, 16, 3.6, 18, 0.62, black, 0.2); block(1.5, 15.9, 3.7, 18.1, 0.05, black, 0.8);
-  for (const x of [1.75, 3.45]) for (const y of [16.15, 17.85]) block(x - 0.09, y - 0.09, x + 0.09, y + 0.09, 0.2, black);
-  block(1.95, 15.92, 3.25, 16.02, 0.36, mat(0x4a3a30, { roughness: 0.2 }), 0.33); block(3.3, 15.88, 3.4, 16, 0.14, mat(0x9aa2ae), 0.45);
-  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.35, 20), black); pipe.position.set(SX(2.6), 1.52, SZ(17.2)); pipe.castShadow = true; scene.add(pipe); block(1.9, 16.5, 3.3, 17.9, 0.14, black, 2.12);
+  // The TV leans back and the shelf is shallower than life, so both read from above.
+  const tvM = mat(0x1b2330, { roughness: 0.2, metalness: 0.2, emissive: 0x6fb4ff, emissiveIntensity: 0 }), stereoM = mat(0x2c333d, { emissive: 0xffa23a, emissiveIntensity: 0 });
+  block(4.2, 18.75, 10, 19.15, 1.0, wallM);
+  const tv = new THREE.Group(); tv.position.set(SX(7.2), 0.3, SZ(17.75)); tv.rotation.x = -0.5; scene.add(tv);
+  for (const [w, h, d, m, z] of [[1.22, 0.7, 0.05, black, 0], [1.14, 0.62, 0.02, tvM, 0.025]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); p.position.set(0, 0.35, z); p.castShadow = true; tv.add(p); }
+  const tvGlow = glow(0x6fb4ff, 2.4), stereoGlow = glow(0xffa23a, 0.9); tvGlow.position.set(SX(7.2), 0.7, SZ(17.4)); stereoGlow.position.set(SX(7.2), 1.12, SZ(18.4)); tvGlow.material.opacity = stereoGlow.material.opacity = 0;
+  block(5.3, 18.2, 9.1, 18.75, 0.03, white, 0.99);
+  const speaker = mat(0x3a241b); for (const x of [5.75, 8.65]) { block(x - 0.3, 18.2, x + 0.3, 18.72, 0.27, speaker, 1.02); for (const [y, q] of [[1.1, 0.07], [1.22, 0.038]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(q, q, 0.02, 20), black); c.rotation.x = Math.PI / 2; c.position.set(SX(x), y, SZ(18.18)); scene.add(c); } }
+  block(6.35, 18.2, 8.05, 18.72, 0.12, black, 1.02); block(6.5, 18.15, 7.3, 18.22, 0.045, stereoM, 1.06); for (const x of [7.55, 7.8]) block(x - 0.07, 18.15, x + 0.07, 18.22, 0.045, mat(0x7d8794), 1.06);
+  // wood stove, angled into the northwest corner, pipe up to its ceiling box
+  const stove = new THREE.Group(); stove.position.set(SX(2.35), 0, SZ(17.2)); stove.rotation.y = Math.PI / 4; stove.scale.setScalar(0.74); scene.add(stove);
+  const sb = (w, h, d, m, x, y, z) => { const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); p.position.set(x, y + h / 2, z); p.castShadow = p.receiveShadow = true; stove.add(p); };
+  sb(0.95, 0.03, 0.95, mat(0x59606c), 0, 0, 0.05); sb(0.66, 0.62, 0.6, black, 0, 0.2, 0); sb(0.74, 0.05, 0.68, black, 0, 0.8, 0); for (const x of [-0.27, 0.27]) for (const z of [-0.24, 0.24]) sb(0.06, 0.2, 0.06, black, x, 0, z);
+  sb(0.44, 0.34, 0.03, mat(0x4a3a30, { roughness: 0.2 }), -0.02, 0.34, 0.31); sb(0.03, 0.14, 0.05, mat(0x9aa2ae), 0.25, 0.44, 0.32);
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.7, 20), black); pipe.position.set(0, 1.68, -0.12); pipe.castShadow = true; stove.add(pipe); sb(0.42, 0.13, 0.42, black, 0, 2.5, -0.12);
   block(19.3, 26.4, 24.1, 28.8, 0.4, white); block(19.7, 26.8, 23.7, 28.4, 0.02, mat(0x8f9bb0), 0.4); block(19.3, 24.3, 20, 25.8, 0.62, white); block(20, 24.5, 21.5, 25.6, 0.34, white); block(21.7, 19.3, 24.1, 21, 0.7, white);
   block(7, 5.7, 13.2, 8.3, 0.42, soft); block(30.6, 25.6, 35, 32.2, 0.4, soft); block(27.9, 9.4, 35.7, 13, 0.4, soft);
   block(19.4, 29.4, 24.2, 32.3, 0.06, mat(0x2a3040), 0.02);                                          // the stairwell
@@ -290,6 +296,9 @@ function makeScene(canvas, labels, onPick, onView) {
   const names = {};
   for (const d of DEVICES) if (d.at) { const b = document.createElement("div"); b.className = "lab dev"; b.hidden = true; labels.append(b); names[d.id] = b; }
 
+  const media = {}; // the TV and stereo have no watts, only on or off
+  for (const [id, name, x, y, z, below] of [["stereo", "Stereo", 7.2, 1.32, 18.4], ["tv", "TV", 7.2, 0.35, 17.2, true]]) { const b = document.createElement("div"); b.className = "lab dev"; b.hidden = true; labels.append(b); media[id] = { b, name, on: false, below, p: new THREE.Vector3(SX(x), y, SZ(z)) }; }
+
   // power -> 0..1, log scale: 5 W is dark, 5 kW is full
   const level = w => Math.max(0, Math.min(1, Math.log10(Math.max(w, 1) / 5) / 3));
   let W = {}, target = {}, modes = {}, az = innerWidth < 760 ? 0.16 : 0.36, azT = az, az0 = az, mine = 1, mineT = 1, panX = 0, panZ = 0, wide = 1, zoom = 1, zoomT = 1, room3 = null, H = 1, WW = 1;
@@ -318,6 +327,7 @@ function makeScene(canvas, labels, onPick, onView) {
     cam.position.set(look.x + Math.sin(az) * Math.cos(el) * far, look.y + Math.sin(el) * far, look.z + Math.cos(az) * Math.cos(el) * far);
     cam.lookAt(look); cam.updateMatrixWorld();
     for (const d of DEVICES) if (d.at && d.room === room3) { v.set(d.at[0], d.at[1] + d.size[1] + 0.15, d.at[2]).project(cam); put(names[d.id], d.below ? "75%" : "-100%"); }
+    if (room3 === "living") for (const k in media) { v.copy(media[k].p).project(cam); put(media[k].b, media[k].below ? "10%" : "-100%"); }
     for (const id in tags) {
       v.copy(ROOMS[id].anchor).project(cam);
       put(tags[id], "-50%");
@@ -379,7 +389,9 @@ function makeScene(canvas, labels, onPick, onView) {
   return {
     tags, names, zoomBy,
     reset() { mineT = 1; panX = panZ = 0; azT = az0 + Math.round((azT - az0) / (2 * Math.PI)) * 2 * Math.PI; az0 = azT; view(); },
-    focus(id) { if (id === room3) return; room3 = id; panX = panZ = 0; mineT = 1; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; dirty = true; },
+    focus(id) { if (id === room3) return; room3 = id; panX = panZ = 0; mineT = 1; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; for (const k in media) media[k].b.hidden = id !== "living"; dirty = true; },
+    playing(state) { for (const k in media) { const m = media[k]; m.on = !!state[k]; m.b.innerHTML = m.name + (m.on ? `<b><span>${k === "tv" ? "playing" : "on"}</span></b>` : ""); m.b.classList.toggle("off", !m.on); }
+      tvM.emissiveIntensity = media.tv.on ? 1.1 : 0; tvGlow.material.opacity = media.tv.on ? 0.32 : 0; stereoM.emissiveIntensity = media.stereo.on ? 2.6 : 0; stereoGlow.material.opacity = media.stereo.on ? 0.55 : 0; dirty = true; },
     set(watts, splitModes) { target = { ...watts }; modes = splitModes; dirty = true; },
     // day: 0 night .. 1 full day
     daylight(d) { hemi.intensity = 0.5 + d * 1.35; sun.intensity = 0.55 + d * 1.9; sun.color.setHex(0xa9c1ff).lerp(new THREE.Color(0xffe6c4), d); dirty = true; },

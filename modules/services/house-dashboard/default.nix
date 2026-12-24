@@ -8,8 +8,8 @@
 # utility use against last year.
 #
 # Read-only, and quiet by design:
-#   - Data comes from Prometheus (HA's exporter) and owen-usage, on loopback.
-#     It holds no Home Assistant token and cannot control anything.
+#   - Data comes from Prometheus (HA's exporter), owen-usage and roku-api (is
+#     the TV playing), all on loopback. It holds no Home Assistant token and cannot control anything.
 #   - No timers, no state, no writes. The page asks every 10 s only while it
 #     is on screen, so an unattended tab costs nothing overnight, and
 #     Prometheus lives on the NVMe, so it never wakes a pool drive.

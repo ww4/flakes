@@ -76,7 +76,9 @@ function draw() {
 
   const d = daylight(m.t); $("stage").style.setProperty("--sky1", mix([8, 12, 24], [58, 86, 128], d)); $("stage").style.setProperty("--sky2", mix([24, 36, 62], [92, 112, 142], d));
   if (house3d) {
-    house3d.set(w, splitModes(m)); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
+    house3d.set(w, splitModes(m));
+    // the Roku keeps no history, so the TV is only lit in the live view
+    house3d.playing({ tv: S.at === null && S.now.tv, stereo: S.at === null ? S.now.on.includes("stereo_on") : S.day.stereo && S.day.stereo[S.at] }); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
     for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = v.id === "griddle" && x < 4 ? "" : `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
     for (const [id, b] of Object.entries(house3d.tags)) {
       const r = ROOMS[id], x = DEVICES.reduce((s, v) => s + (v.room === id ? w[v.id] || 0 : 0), 0), t = r.temp && m.temps[r.temp];
