@@ -1,5 +1,5 @@
-/* The house as a cutaway model. Rooms light up with the watts they are using;
-   appliances glow, brighter the more they draw.
+/* The house as a cutaway model. Appliances glow, brighter the more they draw;
+   the rooms themselves only follow the daylight.
    Walls, doorways and windows are Chris's own SketchUp plan ("Hudson Lane",
    the furnished version), in FEET from its southwest corner: x east, y north.
    Appliances are from his photos and notes of 2026-12-24 where those are
@@ -25,9 +25,7 @@ for (const r of Object.values(ROOMS)) r.box = [SX(r.ft[0]), SZ(r.ft[3]), SX(r.ft
 const DEVICES = [
   { id: "living_room_minisplit", face: "e", name: "Living room mini split", short: "Mini split", room: "living", group: "heat", at: [1.25, 0.95, 8.3], size: [1, 0.44, 3.6], defrost: "living_room_mini_split_defrosting" },
   { id: "master_minisplit", face: "w", name: "Master mini split", short: "Mini split", room: "master", group: "heat", at: [35.3, 0.95, 26.2], size: [1, 0.44, 3.4], defrost: "master_mini_split_defrosting" },
-  // Still called "camper" in Home Assistant. The clamp moved to R11 (garage)
-  // on 2026-12-20: a steady ~85 W resistive load, taken to be a heat tape.
-  { id: "camper", name: "Garage heat tape", room: null, group: "heat", at: null },
+  { id: "garage_heat_tape", name: "Garage heat tape", room: null, group: "heat", at: null },
   { id: "water_heater", face: "e", name: "Water heater", room: "laundry", group: "water", at: [4.7, 0, 34.2], size: [1.95, 1.4, 1.95] },
   { id: "stove", face: "e", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [1.85, 0, 29.65], size: [2.2, 0.88, 2.5] },
   { id: "microwave", face: "e", below: true, name: "Microwave", room: "kitchen", group: "home", at: [12, 0.85, 31.4], size: [1.5, 0.44, 2.1] },
@@ -46,7 +44,7 @@ const DEVICES = [
   { id: "laundry_freezer", face: "w", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [8.9, 0, 38.5], size: [2, 0.8, 4] },
   { id: "dining_freezer", face: "e", name: "Dining freezer", short: "Freezer", room: "dining", group: "cold", at: [11.75, 0, 38.6], size: [2.3, 0.8, 4] },
   { id: "mudroom_freezer", face: "n", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [29.05, 0, 34.35], size: [6.2, 0.98, 2.6] },
-  { id: "pc_closet", face: "e", name: "Network closet", room: "master", group: "rest", at: [26.3, 0.5, 30.75], size: [2.5, 1.15, 2.9] },
+  { id: "pc_closet", face: "s", name: "Network closet", room: "master", group: "rest", at: [26.2, 0.5, 30.75], size: [2.9, 1.15, 2.5] },
   { id: "master_bath_outlets_only", name: "Master and bath outlets", room: "master", group: "rest", at: null },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
 ];
@@ -140,11 +138,10 @@ function makeScene(canvas, labels, onPick, onView) {
   for (const [id, r] of Object.entries(ROOMS)) {
     const [x1, z1, x2, z2] = r.box, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
     {
-      const m = mat(0x7d7466, { emissive: 0xff9a45, emissiveIntensity: 0 });
+      const m = mat(0x93805f);
       const f = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), m);
       f.rotation.x = -Math.PI / 2; f.position.set(cx, 0.01, cz); f.receiveShadow = true; f.userData.room = id; scene.add(f);
-      lit[id] = { floor: m, mesh: f };
-      if (!r.mute) { const l = new THREE.PointLight(0xffb066, 0, 7, 1.6); l.position.set(cx, 1.7, cz); scene.add(l); lit[id].light = l; }
+      lit[id] = { mesh: f };
     }
     r.anchor = new THREE.Vector3(cx, 0.2, cz + 0.35);
   }
@@ -301,7 +298,7 @@ function makeScene(canvas, labels, onPick, onView) {
 
   // power -> 0..1, log scale: 5 W is dark, 5 kW is full
   const level = w => Math.max(0, Math.min(1, Math.log10(Math.max(w, 1) / 5) / 3));
-  let W = {}, target = {}, modes = {}, az = innerWidth < 760 ? 0.16 : 0.36, azT = az, az0 = az, mine = 1, mineT = 1, panX = 0, panZ = 0, wide = 1, zoom = 1, zoomT = 1, room3 = null, H = 1, WW = 1;
+  let W = {}, target = {}, modes = {}, az = innerWidth < 760 ? 0.16 : 0.36, azT = az, az0 = az, mine = 1, mineT = 1, panX = 0, panZ = 0, el = 0, elT = null, wide = 1, zoom = 1, zoomT = 1, room3 = null, H = 1, WW = 1;
   function resize() {
     WW = canvas.clientWidth; H = canvas.clientHeight; if (!WW || !H) return;
     renderer.setSize(WW, H, false); cam.aspect = WW / H;
@@ -321,8 +318,9 @@ function makeScene(canvas, labels, onPick, onView) {
     lookT.x += panX; lookT.z += panZ;
     zoomT = b ? Math.max(b[2] - b[0], (b[3] - b[1]) * 1.1) / 12 * (WW < 760 ? 1.12 : 1.25) : 1;
   }
+  const el0 = () => WW < 760 ? 0.98 : 0.82; // how steeply the camera looks down
   function place() {
-    const el = WW < 760 ? 0.98 : 0.82;
+    if (elT === null) el = elT = el0(); 
     const far = wide * zoom * mine;
     cam.position.set(look.x + Math.sin(az) * Math.cos(el) * far, look.y + Math.sin(el) * far, look.z + Math.cos(az) * Math.cos(el) * far);
     cam.lookAt(look); cam.updateMatrixWorld();
@@ -334,8 +332,9 @@ function makeScene(canvas, labels, onPick, onView) {
     }
   }
   function paint() {
-    const room = {}; for (const d of DEVICES) if (d.room) room[d.room] = (room[d.room] || 0) + (W[d.id] || 0);
-    for (const id in lit) { const k = level(room[id] || 0); lit[id].floor.emissiveIntensity = k * k * 0.42; if (lit[id].light) lit[id].light.intensity = Math.min(8, k * k * 11); }
+    // Room brightness is daylight only (Chris, 2026-12-24): power shows on the
+    // appliances. It is left free to mean "the lights are on" once rooms have
+    // light sensors.
     for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > (d.standby || 4) ? level(w) : 0;
       o.body.emissiveIntensity = k * k * 0.12 + k * (d.group === "cold" ? 0.45 : 0.1); o.hot.emissiveIntensity = k ? 0.8 + k * 1.3 : 0;
       o.s.material.opacity = k && !o.air ? 0.12 + k * 0.4 : 0; o.s.scale.setScalar(0.7 + k * k * 2.6);
@@ -351,6 +350,7 @@ function makeScene(canvas, labels, onPick, onView) {
     for (const k in target) { const a = W[k] || 0, b = target[k]; if (Math.abs(a - b) > 0.5) { W[k] = still ? b : a + (b - a) * Math.min(1, dt * 5); moving = true; } else W[k] = b; }
     if (Math.abs(az - azT) > 0.001) { az += (azT - az) * Math.min(1, dt * 9); dirty = true; }
     const e = still ? 1 : Math.min(1, dt * 6);
+    if (elT !== null && Math.abs(el - elT) > 0.001) { el += (elT - el) * Math.min(1, dt * 9); dirty = true; }
     if (Math.abs(mine - mineT) > 0.002) { mine += (mineT - mine) * e; dirty = true; }
     if (Math.abs(zoom - zoomT) > 0.002 || look.distanceTo(lookT) > 0.01) { zoom += (zoomT - zoom) * e; look.lerp(lookT, e); dirty = true; }
     if (moving || dirty) paint();
@@ -361,21 +361,40 @@ function makeScene(canvas, labels, onPick, onView) {
     if (dirty) place(); dirty = false;
     renderer.render(scene, cam);
   }
-  // One finger sideways (or the mouse) spins the house all the way round, and
+  // One finger sideways spins the house all the way round, and
   // up and down still scrolls the page. Two fingers pinch to zoom and drag to move.
   let px = null, moved = 0, pinch = null;
-  const view = () => { aim(); dirty = true; onView(Math.abs(mineT - 1) > 0.03 || panX || panZ || Math.abs(azT - az0) > 0.05); };
+  const view = () => { aim(); dirty = true; onView(Math.abs(mineT - 1) > 0.03 || panX || panZ || Math.abs(azT - az0) > 0.05 || (elT !== null && Math.abs(elT - el0()) > 0.03)); };
   const zoomBy = f => { mineT = Math.max(0.3, Math.min(1.25, mineT * f)); view(); };
-  canvas.onpointerdown = e => { px = e.clientX; moved = 0; };
-  addEventListener("pointermove", e => { if (px === null || pinch) return; azT -= (e.clientX - px) * 0.007; moved += Math.abs(e.clientX - px); px = e.clientX; view(); });
+  const perPx = () => 2 * wide * zoom * mine * Math.tan(13 * Math.PI / 180) / H, lim = q => Math.max(-6, Math.min(6, q));
+  const slide = (dx, dy) => { const u = perPx(); dx *= u; dy *= u / 0.8; panX = lim(panX - dx * Math.cos(az) - dy * Math.sin(az)); panZ = lim(panZ + dx * Math.sin(az) - dy * Math.cos(az)); };
+  // A mouse has no second finger, so it gets its own set: drag turns and tilts,
+  // right-drag (or Shift) moves, the wheel zooms toward the pointer. Decided per
+  // event, not per device, so a laptop with both a touch screen and a mouse works.
+  let py = 0, move = false;
+  canvas.onpointerdown = e => { px = e.clientX; py = e.clientY; moved = 0; move = e.pointerType === "mouse" && (e.button === 2 || e.shiftKey); if (e.pointerType === "mouse") e.preventDefault(); };
+  canvas.oncontextmenu = e => e.preventDefault();
+  addEventListener("pointermove", e => {
+    if (px === null || pinch) return; const dx = e.clientX - px, dy = e.clientY - py; px = e.clientX; py = e.clientY; moved += Math.abs(dx) + (e.pointerType === "mouse" ? Math.abs(dy) : 0);
+    if (move) slide(dx, dy); else { azT -= dx * 0.007; if (e.pointerType === "mouse") elT = Math.max(0.35, Math.min(1.45, elT + dy * 0.005)); }
+    view(); });
   addEventListener("pointerup", () => { px = null; }); addEventListener("pointercancel", () => { px = null; });
+  const cast = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), under = new THREE.Vector3();
+  canvas.parentElement.addEventListener("wheel", e => {
+    // Fully zoomed out, scrolling down moves the page on to the charts.
+    if (e.deltaY > 0 && mineT >= 1 || e.shiftKey) return;
+    e.preventDefault();
+    const step = Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode === 1 ? 20 : 1))), was = mineT, f = Math.exp(step * (e.ctrlKey ? 0.01 : 0.0035)), r = canvas.getBoundingClientRect();
+    mineT = Math.max(0.3, Math.min(1, mineT * f)); const k = 1 - mineT / was;
+    if (k > 0) { cast.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam); if (cast.ray.intersectPlane(floor, under)) { panX = lim(panX + (under.x - look.x) * k); panZ = lim(panZ + (under.z - look.z) * k); } }
+    else if (mineT > 0.97) panX = panZ = 0; else { panX *= 1 + k; panZ *= 1 + k; } // ease back to center on the way out
+    view(); }, { passive: false });
   const two = t => ({ d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY), x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
   const stage = canvas.parentElement; // the room labels sit over the canvas, so listen on both
   stage.addEventListener("touchstart", e => { if (e.touches.length === 2) { pinch = two(e.touches); moved = 99; e.preventDefault(); } }, { passive: false });
   stage.addEventListener("touchmove", e => {
     if (!pinch || e.touches.length !== 2) return; e.preventDefault();
-    const n = two(e.touches), u = 2 * wide * zoom * mine * Math.tan(13 * Math.PI / 180) / H, dx = (n.x - pinch.x) * u, dy = (n.y - pinch.y) * u / 0.8, lim = q => Math.max(-6, Math.min(6, q));
-    panX = lim(panX - dx * Math.cos(az) - dy * Math.sin(az)); panZ = lim(panZ + dx * Math.sin(az) - dy * Math.cos(az));
+    const n = two(e.touches); slide(n.x - pinch.x, n.y - pinch.y);
     zoomBy(pinch.d / Math.max(20, n.d)); pinch = n;
   }, { passive: false });
   const lift = e => { if (e.touches.length < 2) { pinch = null; px = null; } };
@@ -388,12 +407,12 @@ function makeScene(canvas, labels, onPick, onView) {
   resize(); requestAnimationFrame(frame);
   return {
     tags, names, zoomBy,
-    reset() { mineT = 1; panX = panZ = 0; azT = az0 + Math.round((azT - az0) / (2 * Math.PI)) * 2 * Math.PI; az0 = azT; view(); },
+    reset() { mineT = 1; panX = panZ = 0; elT = el0(); azT = az0 + Math.round((azT - az0) / (2 * Math.PI)) * 2 * Math.PI; az0 = azT; view(); },
     focus(id) { if (id === room3) return; room3 = id; panX = panZ = 0; mineT = 1; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; for (const k in media) media[k].b.hidden = id !== "living"; dirty = true; },
     playing(state) { for (const k in media) { const m = media[k]; m.on = !!state[k]; m.b.innerHTML = m.name + (m.on ? `<b><span>${k === "tv" ? "playing" : "on"}</span></b>` : ""); m.b.classList.toggle("off", !m.on); }
       tvM.emissiveIntensity = media.tv.on ? 1.1 : 0; tvGlow.material.opacity = media.tv.on ? 0.32 : 0; stereoM.emissiveIntensity = media.stereo.on ? 2.6 : 0; stereoGlow.material.opacity = media.stereo.on ? 0.55 : 0; dirty = true; },
     set(watts, splitModes) { target = { ...watts }; modes = splitModes; dirty = true; },
     // day: 0 night .. 1 full day
-    daylight(d) { hemi.intensity = 0.5 + d * 1.35; sun.intensity = 0.55 + d * 1.9; sun.color.setHex(0xa9c1ff).lerp(new THREE.Color(0xffe6c4), d); dirty = true; },
+    daylight(d) { hemi.intensity = 0.8 + d * 1.25; sun.intensity = 0.55 + d * 1.9; sun.color.setHex(0xa9c1ff).lerp(new THREE.Color(0xffe6c4), d); dirty = true; },
   };
 }

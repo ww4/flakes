@@ -40,20 +40,15 @@ let
   # peak: the log also needs a recovery above this many W within 300 s of
   # the second dip (0 = no check). dipMax: the live light needs the circuit
   # to climb out of the dip within this many s (9999 = no check).
-  # The CAMPER split (Chris, 2026-12-15; on B5 with ~26 W of camper
-  # electronics) short-cycles every ~25 min: heating -> 26 W idle for ~4 min
-  # -> restart, which the Costway-style rule alone matched 41 times in a
-  # day. Its defrost dips to ~30-45 W for only ~1 min and ends in a
-  # 1.18-1.26 kW recovery, so the peak and dipMax checks separate them:
-  # 12-15 18:40, 20:28, 21:46, 23:05. The peak check also passes all four
-  # Costway cycles (recoveries 1.19-1.27 kW).
+  # A third unit, the CAMPER's split, was watched 2026-12-15..24 and removed
+  # when the camper was winterized and its clamp moved to the garage heat
+  # tape. Its cycles stay in events-camper.csv. The peak and dipMax checks
+  # were added for it (it short-cycled every ~25 min).
   units = [
     { id = "living_room"; name = "Living room"; power = "sensor.living_room_minisplit_power";
       dipLo = 60; dipHi = 250; abortBelow = 50; ramp = 180; window = 600; peak = 0; dipMax = 9999; }
     { id = "master"; name = "Master"; power = "sensor.master_minisplit_power";
       dipLo = 0; dipHi = 150; abortBelow = -1; ramp = 300; window = 720; peak = 1000; dipMax = 9999; }
-    { id = "camper"; name = "Camper"; power = "sensor.camper_power";
-      dipLo = 0; dipHi = 150; abortBelow = -1; ramp = 300; window = 900; peak = 1000; dipMax = 90; }
   ];
 
   detect = pkgs.writeText "defrost.awk" ''
@@ -129,7 +124,7 @@ let
   #   rose_at    first time it climbed back out of the band
   #   on         >600 W within `ramp` s of a held dip, out of the dip within
   #              dipMax s, and >10 min since the last light went off (the
-  #              Costway and camper recover from their second dip with a
+  #              Costway and the old camper unit recover from their second dip with a
   #              ramp that would otherwise re-light it); off at the next dip
   #              below dipHi (defrost over) or after 15 min as a safety net.
   # Simulated on 12-14..12-15 15 s data: it lights for every logged cycle

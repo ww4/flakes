@@ -91,8 +91,8 @@
               "uid": "PBFA97CFB590B2093"
             },
             "refId": "L6",
-            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.camper_power\"})",
-            "legendFormat": "Camper"
+            "expr": "max(homeassistant_sensor_power_w{entity=~\"sensor.(garage_heat_tape|camper)_power\"})",
+            "legendFormat": "Garage heat tape (camper until 12/19)"
           },
           {
             "datasource": {
@@ -317,7 +317,7 @@
             {
               "matcher": {
                 "id": "byName",
-                "options": "Camper"
+                "options": "Garage heat tape (camper until 12/19)"
               },
               "properties": [
                 {
