@@ -7,7 +7,7 @@ const fmtW = w => w >= 1000 ? (w / 1000).toFixed(w >= 9950 ? 1 : 2) + " kW" : Ma
 const money = x => "$" + x.toFixed(2);
 const S = { now: null, day: null, month: null, at: null, room: null };   // at: index into the day, or null for live
 const BY = Object.fromEntries(DEVICES.map(d => [d.id, d]));
-const house3d = window.THREE ? makeScene($("scene"), $("labels"), id => { S.room = S.room === id ? null : id; draw(); }) : null;
+const house3d = window.THREE ? makeScene($("scene"), $("labels"), id => { S.room = S.room === id ? null : id; draw(); }, changed => { S.moved = changed; $("back").hidden = !S.room && !changed; $("stage").classList.toggle("near", !$("back").hidden); }) : null;
 
 /* the watts and temps for the moment being shown */
 function moment() {
@@ -57,7 +57,7 @@ function draw() {
 
   const d = daylight(m.t); $("stage").style.setProperty("--sky1", mix([8, 12, 24], [58, 86, 128], d)); $("stage").style.setProperty("--sky2", mix([24, 36, 62], [92, 112, 142], d));
   if (house3d) {
-    house3d.set(w); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room;
+    house3d.set(w); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
     for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
     for (const [id, b] of Object.entries(house3d.tags)) {
       const r = ROOMS[id], x = DEVICES.reduce((s, v) => s + (v.room === id ? w[v.id] || 0 : 0), 0), t = r.temp && m.temps[r.temp];
@@ -124,7 +124,9 @@ function scrubTo(i) { i = Math.max(0, Math.min(288, i)); S.at = i >= 288 ? null 
   el.onpointerdown = e => { down = true; el.setPointerCapture(e.pointerId); go(e); };
   el.onpointermove = e => { if (down) go(e); }; el.onpointerup = el.onpointercancel = () => { down = false; };
   el.onkeydown = e => { const k = { ArrowLeft: -1, ArrowRight: 1, PageDown: -12, PageUp: 12 }[e.key]; if (k) { scrubTo((S.at === null ? 288 : S.at) + k); e.preventDefault(); } if (e.key === "End" || e.key === "Escape") scrubTo(288); };
-  $("live").onclick = () => scrubTo(288); $("back").onclick = $("roomchip").onclick = () => { S.room = null; draw(); }; })();
+  $("live").onclick = () => scrubTo(288); if (house3d) { $("zin").onclick = () => house3d.zoomBy(0.75); $("zout").onclick = () => house3d.zoomBy(1 / 0.75); } else $("zoom").hidden = true;
+  $("back").onclick = () => { S.room = null; draw(); if (house3d) house3d.reset(); };
+  $("roomchip").onclick = () => { S.room = null; draw(); }; })();
 
 /* ---- today ---- */
 function today() {

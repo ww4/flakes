@@ -54,7 +54,7 @@ const GROUPS = {
   water: ["Hot water", "#3f8fd6"], home: ["Kitchen and laundry", "#b08a1e"],
 };
 
-function makeScene(canvas, labels, onPick) {
+function makeScene(canvas, labels, onPick, onView) {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { return null; }
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -159,14 +159,14 @@ function makeScene(canvas, labels, onPick) {
 
   // power -> 0..1, log scale: 5 W is dark, 5 kW is full
   const level = w => Math.max(0, Math.min(1, Math.log10(Math.max(w, 1) / 5) / 3));
-  let W = {}, target = {}, az = 0.36, azT = az, wide = 1, zoom = 1, zoomT = 1, room3 = null, H = 1, WW = 1;
+  let W = {}, target = {}, az = innerWidth < 760 ? 0.16 : 0.36, azT = az, az0 = az, mine = 1, mineT = 1, panX = 0, panZ = 0, wide = 1, zoom = 1, zoomT = 1, room3 = null, H = 1, WW = 1;
   function resize() {
     WW = canvas.clientWidth; H = canvas.clientHeight; if (!WW || !H) return;
     renderer.setSize(WW, H, false); cam.aspect = WW / H;
     const narrow = WW < 760;
     // Desktop: house right of the big number. Phone: house below it.
-    if (narrow) cam.setViewOffset(WW, H, 0, -H * 0.17, WW, H); else cam.setViewOffset(WW, H, -WW * Math.min(0.1, 90 / WW), -H * 0.05, WW, H);
-    wide = narrow ? 15.6 / cam.aspect / 0.5 * 1.36 : Math.max(39, 58 / cam.aspect);
+    if (narrow) cam.setViewOffset(WW, H, 0, -H * 0.15, WW, H); else cam.setViewOffset(WW, H, -WW * Math.min(0.1, 90 / WW), -H * 0.05, WW, H);
+    wide = narrow ? 15.6 / cam.aspect / 0.5 * 1.13 : Math.max(39, 58 / cam.aspect);
     cam.updateProjectionMatrix(); dirty = true;
   }
   let dirty = true, seen = true, last = 0;
@@ -176,11 +176,12 @@ function makeScene(canvas, labels, onPick) {
   function aim() {
     const b = room3 && ROOMS[room3].box;
     if (b) lookT.set((b[0] + b[2]) / 2, 0.4, (b[1] + b[3]) / 2 - (WW < 760 ? 1.1 : 0)); else lookT.set(0, 0, 0);
+    lookT.x += panX; lookT.z += panZ;
     zoomT = b ? Math.max(b[2] - b[0], (b[3] - b[1]) * 1.1) / 12 * (WW < 760 ? 1.12 : 1.25) : 1;
   }
   function place() {
-    const el = 0.82;
-    const far = wide * zoom;
+    const el = WW < 760 ? 0.98 : 0.82;
+    const far = wide * zoom * mine;
     cam.position.set(look.x + Math.sin(az) * Math.cos(el) * far, look.y + Math.sin(el) * far, look.z + Math.cos(az) * Math.cos(el) * far);
     cam.lookAt(look); cam.updateMatrixWorld();
     for (const d of DEVICES) if (d.at && d.room === room3) { v.set(d.at[0], d.at[1] + d.size[1] + 0.15, d.at[2]).project(cam); put(names[d.id], d.below ? "75%" : "-100%"); }
@@ -203,17 +204,32 @@ function makeScene(canvas, labels, onPick) {
     for (const k in target) { const a = W[k] || 0, b = target[k]; if (Math.abs(a - b) > 0.5) { W[k] = still ? b : a + (b - a) * Math.min(1, dt * 5); moving = true; } else W[k] = b; }
     if (Math.abs(az - azT) > 0.001) { az += (azT - az) * Math.min(1, dt * 9); dirty = true; }
     const e = still ? 1 : Math.min(1, dt * 6);
+    if (Math.abs(mine - mineT) > 0.002) { mine += (mineT - mine) * e; dirty = true; }
     if (Math.abs(zoom - zoomT) > 0.002 || look.distanceTo(lookT) > 0.01) { zoom += (zoomT - zoom) * e; look.lerp(lookT, e); dirty = true; }
     if (moving || dirty) paint();
     if (!moving && !dirty) return; // nothing changed: the GPU rests
     if (dirty) place(); dirty = false;
     renderer.render(scene, cam);
   }
-  // sideways drag turns the house; vertical still scrolls the page
-  let px = null, moved = 0;
+  // One finger sideways (or the mouse) spins the house all the way round, and
+  // up and down still scrolls the page. Two fingers pinch to zoom and drag to move.
+  let px = null, moved = 0, pinch = null;
+  const view = () => { aim(); dirty = true; onView(Math.abs(mineT - 1) > 0.03 || panX || panZ || Math.abs(azT - az0) > 0.05); };
+  const zoomBy = f => { mineT = Math.max(0.3, Math.min(1.25, mineT * f)); view(); };
   canvas.onpointerdown = e => { px = e.clientX; moved = 0; };
-  addEventListener("pointermove", e => { if (px === null) return; azT = Math.max(-1.1, Math.min(1.1, azT - (e.clientX - px) * 0.006)); moved += Math.abs(e.clientX - px); px = e.clientX; });
+  addEventListener("pointermove", e => { if (px === null || pinch) return; azT -= (e.clientX - px) * 0.007; moved += Math.abs(e.clientX - px); px = e.clientX; view(); });
   addEventListener("pointerup", () => { px = null; }); addEventListener("pointercancel", () => { px = null; });
+  const two = t => ({ d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY), x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
+  const stage = canvas.parentElement; // the room labels sit over the canvas, so listen on both
+  stage.addEventListener("touchstart", e => { if (e.touches.length === 2) { pinch = two(e.touches); moved = 99; e.preventDefault(); } }, { passive: false });
+  stage.addEventListener("touchmove", e => {
+    if (!pinch || e.touches.length !== 2) return; e.preventDefault();
+    const n = two(e.touches), u = 2 * wide * zoom * mine * Math.tan(13 * Math.PI / 180) / H, dx = (n.x - pinch.x) * u, dy = (n.y - pinch.y) * u / 0.8, lim = q => Math.max(-6, Math.min(6, q));
+    panX = lim(panX - dx * Math.cos(az) - dy * Math.sin(az)); panZ = lim(panZ + dx * Math.sin(az) - dy * Math.cos(az));
+    zoomBy(pinch.d / Math.max(20, n.d)); pinch = n;
+  }, { passive: false });
+  const lift = e => { if (e.touches.length < 2) { pinch = null; px = null; } };
+  stage.addEventListener("touchend", lift); stage.addEventListener("touchcancel", lift);
   const ray = new THREE.Raycaster();
   canvas.onclick = e => { if (moved > 6) return; const r = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), cam);
@@ -221,8 +237,9 @@ function makeScene(canvas, labels, onPick) {
   new ResizeObserver(resize).observe(canvas); new IntersectionObserver(x => { seen = x[0].isIntersecting; }).observe(canvas);
   resize(); requestAnimationFrame(frame);
   return {
-    tags, names,
-    focus(id) { if (id === room3) return; room3 = id; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; dirty = true; },
+    tags, names, zoomBy,
+    reset() { mineT = 1; panX = panZ = 0; azT = az0 + Math.round((azT - az0) / (2 * Math.PI)) * 2 * Math.PI; az0 = azT; view(); },
+    focus(id) { if (id === room3) return; room3 = id; panX = panZ = 0; mineT = 1; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; dirty = true; },
     set(watts) { target = { ...watts }; dirty = true; },
     // day: 0 night .. 1 full day
     daylight(d) { hemi.intensity = 0.5 + d * 1.35; sun.intensity = 0.55 + d * 1.9; sun.color.setHex(0xa9c1ff).lerp(new THREE.Color(0xffe6c4), d); dirty = true; },
