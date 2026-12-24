@@ -147,7 +147,7 @@ BATHROOM = ("tub", "toilet", "vanity", "night", "tub dimmed")
 BASE = 1.0  # left over with all of them accounted for: 0.5 settled, 1.7 just after a switch
 NAMES = list(LOADS)
 DIM = 1 << NAMES.index("tub dimmed")
-FLIP = [{"tub dimmed": 5.0, "fan": 3.0}.get(n, 2.0) for n in NAMES]  # the sink light is likelier than the fan
+FLIP = [{"tub dimmed": 5.0, "fan": 2.3}.get(n, 2.0) for n in NAMES]  # the sink light is likelier than the fan
 STATES = [n for n in range(2 ** len(NAMES)) if not (n & DIM and n >> NAMES.index("tub") & 1)]
 TOTALS = {n: tuple(sum(LOADS[k][x] for i, k in enumerate(NAMES) if n >> i & 1) for x in (0, 1)) for n in STATES}
 
@@ -186,7 +186,7 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
         want, want_q = TOTALS[n]
         off = max(0.0, abs(w - BASE - want) - (3.0 if n & DIM else 0.5))
         # one reading may have caught a switch halfway, so it counts for little
-        c = min((off / 0.7) ** 2, 12 if readings == 1 else 40) * min(readings, 4) / 2
+        c = min((off / 0.7) ** 2, 16 if readings == 1 else 40) * min(readings, 4) / 2
         return c + (0.0 if q is None else min(((q - want_q) / 1.5) ** 2, 20))
 
     # start from dark, so the first level gets the simplest explanation
