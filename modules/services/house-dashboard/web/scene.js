@@ -14,13 +14,14 @@ const ROOMS = {
   living: { name: "Living room", box: [-6, 1.8, -0.2, 6], temp: "living_room" },
   hall: { name: "", box: [-0.2, 1.8, 1.4, 6], mute: true },
   playroom: { name: "Playroom", box: [1.4, 2.6, 6, 6], mute: true },
-  camper: { name: "Camper", box: [-10.4, 0.4, -8.0, 5.4], outside: true },
 };
 // at: [x, y, z] of the middle of the base; size: [w, h, d]
 const DEVICES = [
   { id: "living_room_minisplit", name: "Living room mini split", room: "living", group: "heat", at: [-4, 0.95, 1.98], size: [1.3, 0.36, 0.26], defrost: "living_room_mini_split_defrosting" },
   { id: "master_minisplit", name: "Master mini split", room: "master", group: "heat", at: [4.6, 0.95, -2.42], size: [1.3, 0.36, 0.26], defrost: "master_mini_split_defrosting" },
-  { id: "camper", name: "Camper", room: "camper", group: "heat", at: null, defrost: "camper_mini_split_defrosting" },
+  // Still called "camper" in Home Assistant. The clamp moved to R11 (garage)
+  // on 2026-12-20: a steady ~85 W resistive load, taken to be a heat tape.
+  { id: "camper", name: "Garage heat tape", room: null, group: "heat", at: null },
   { id: "water_heater", name: "Water heater", room: "laundry", group: "water", at: [-5.4, 0, -5.4], size: [0.62, 1.35, 0.62], round: true },
   { id: "stove", name: "Stove and oven", room: "kitchen", group: "home", at: [-5.5, 0, -0.6], size: [0.75, 0.85, 0.85] },
   { id: "microwave", name: "Microwave", room: "kitchen", group: "home", at: [-5.5, 0.85, 0.5], size: [0.5, 0.35, 0.6] },
@@ -82,14 +83,14 @@ function makeScene(canvas, labels, onPick) {
   const wall = (x1, z1, x2, z2, h = 1.5) => { const t = 0.14; box(Math.abs(x2 - x1) + t, h, Math.abs(z2 - z1) + t, wallM, (x1 + x2) / 2, 0, (z1 + z2) / 2); };
   for (const [id, r] of Object.entries(ROOMS)) {
     const [x1, z1, x2, z2] = r.box, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
-    if (!r.outside) {
+    {
       const m = mat(0x7d7466, { emissive: 0xff9a45, emissiveIntensity: 0 });
       const f = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), m);
       f.rotation.x = -Math.PI / 2; f.position.set(cx, 0.01, cz); f.receiveShadow = true; f.userData.room = id; scene.add(f);
       lit[id] = { floor: m, mesh: f };
       if (!r.mute) { const l = new THREE.PointLight(0xffb066, 0, 7, 1.6); l.position.set(cx, 1.7, cz); scene.add(l); lit[id].light = l; }
     }
-    r.anchor = new THREE.Vector3(cx, r.outside ? 2.1 : 0.2, cz + (r.outside ? 0 : 0.35));
+    r.anchor = new THREE.Vector3(cx, 0.2, cz + 0.35);
   }
   // outer walls: low at the front (south) so the view in stays open
   wall(-6, -6, 6, -6, 1.75); wall(-6, -6, -6, 6, 1.5); wall(6, -6, 6, 6, 1.5); wall(-6, 6, 6, 6, 0.55);
@@ -104,23 +105,17 @@ function makeScene(canvas, labels, onPick) {
   box(2.4, 0.42, 0.9, soft, -3.2, 0, 5.1); box(2.4, 0.85, 0.25, soft, -3.2, 0, 5.55);
   box(1.7, 0.4, 1.5, soft, 4.7, 0, -0.75); box(1.5, 0.4, 0.8, soft, 5, 0, 1.9); box(1.2, 0.5, 0.8, counter, -0.3, 0, -3.9);
 
-  // camper, parked outside
-  const camM = mat(0xb9c0cf), camW = mat(0x30394a, { emissive: 0xffb066, emissiveIntensity: 0 });
-  box(2.3, 1.7, 4.6, camM, -9.2, 0.1, 2.9); box(2.36, 0.2, 4.66, mat(0x8794ad), -9.2, 0.55, 2.9);
-  box(2.34, 0.5, 1.3, camW, -9.2, 1.0, 1.9); box(2.34, 0.5, 1.1, camW, -9.2, 1.0, 3.9); box(1.3, 0.5, 4.64, camW, -9.2, 1.0, 2.9);
-  const wheel = mat(0x1b212c); box(2.4, 0.5, 0.55, wheel, -9.2, -0.33, 2.5); box(2.4, 0.5, 0.55, wheel, -9.2, -0.33, 3.3);
-
   // trees
   const treeM = mat(0x2c4348), trunk = mat(0x3b3230);
-  for (const [x, z, s] of [[-8.2, -9.8, 1.15], [9.8, 6.2, 1.1], [11.6, 2.2, 1.5], [3, -10.8, 1.3], [-12.4, -2.2, 1.2]]) {
+  for (const [x, z, s] of [[9.6, -7.2, 1.25], [9.8, 6.2, 1.1], [11.6, 2.2, 1.5], [2.4, -10.6, 1.2], [-11, 3.4, 1.15]]) {
     box(0.2 * s, 0.7 * s, 0.2 * s, trunk, x, -0.36, z);
     for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry((1.1 - i * 0.27) * s, 1.35 * s, 7), treeM); c.position.set(x, (0.75 + i * 0.72) * s, z); c.castShadow = true; scene.add(c); }
   }
-  // pole and service drop
-  const poleM = mat(0x54463c), PX = 10.4, PZ = -6.8;
-  box(0.26, 5, 0.26, poleM, PX, -0.36, PZ); box(2, 0.16, 0.16, poleM, PX, 4.1, PZ); box(0.5, 0.75, 0.5, mat(0x8d97a8), PX - 0.35, 3.0, PZ);
-  const meter = new THREE.Vector3(6.15, 1.9, -5.2);
-  box(0.16, 2.3, 0.16, mat(0x8d97a8), 6.18, 0, -5.2);
+  // pole and service drop: power comes in at the laundry (NW) and fans out from there
+  const poleM = mat(0x54463c), PX = -9.2, PZ = -8.4;
+  box(0.26, 5, 0.26, poleM, PX, -0.36, PZ); box(2, 0.16, 0.16, poleM, PX, 4.1, PZ); box(0.5, 0.75, 0.5, mat(0x8d97a8), PX + 0.35, 3.0, PZ);
+  const meter = new THREE.Vector3(-6.12, 2.1, -4.3);
+  box(0.16, 2.3, 0.16, mat(0x8d97a8), -6.18, 0, -4.3); box(0.16, 0.95, 0.6, mat(0x8d97a8), -5.86, 0.4, -4.3);
 
   // appliances and the lines that feed them
   const flows = [], devs = {};
@@ -129,7 +124,7 @@ function makeScene(canvas, labels, onPick) {
     const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(40)), lineM(color)); scene.add(line);
     const fl = { curve, line, dots: Array.from({ length: n }, () => glow(color, 0.4)), w: 0, phase: Math.random() }; flows.push(fl); return fl;
   }
-  const drop = flow(new THREE.QuadraticBezierCurve3(new THREE.Vector3(PX - 0.6, 4.25, PZ), new THREE.Vector3(8.4, 2.4, -6.2), meter), 0xffd29a, 9);
+  const drop = flow(new THREE.QuadraticBezierCurve3(new THREE.Vector3(PX + 0.6, 4.25, PZ), new THREE.Vector3(-7.4, 2.5, -6), meter), 0xffd29a, 9);
   for (const d of DEVICES) {
     let end;
     if (d.at) {
@@ -139,7 +134,7 @@ function makeScene(canvas, labels, onPick) {
       else mesh = box(...d.size, m, ...d.at);
       const s = glow(GROUPS[d.group][1], 1); end = new THREE.Vector3(d.at[0], d.at[1] + d.size[1], d.at[2]); s.position.copy(end);
       devs[d.id] = { m, s };
-    } else if (d.id === "camper") { end = new THREE.Vector3(-8.1, 1.75, 2.6); }
+    }
     if (end) {
       const mid = meter.clone().lerp(end, 0.5); mid.y = 2.5 + meter.distanceTo(end) * 0.13;
       devs[d.id] = Object.assign(devs[d.id] || {}, { flow: flow(new THREE.QuadraticBezierCurve3(meter, mid, end), new THREE.Color(GROUPS[d.group][1]).lerp(new THREE.Color(0xffffff), 0.12), 4) });
@@ -162,7 +157,7 @@ function makeScene(canvas, labels, onPick) {
     const narrow = WW < 760;
     // Desktop: house right of the big number. Phone: house below it.
     if (narrow) cam.setViewOffset(WW, H, 0, -H * 0.17, WW, H); else cam.setViewOffset(WW, H, -WW * Math.min(0.1, 90 / WW), -H * 0.05, WW, H);
-    wide = narrow ? 15.6 / cam.aspect / 0.5 * 1.52 : Math.max(41, 60 / cam.aspect);
+    wide = narrow ? 15.6 / cam.aspect / 0.5 * 1.36 : Math.max(39, 58 / cam.aspect);
     cam.updateProjectionMatrix(); dirty = true;
   }
   let dirty = true, seen = true, last = 0;
@@ -170,7 +165,7 @@ function makeScene(canvas, labels, onPick) {
   function place() {
     const el = 0.82;
     cam.position.set(Math.sin(az) * Math.cos(el) * wide, Math.sin(el) * wide, Math.cos(az) * Math.cos(el) * wide);
-    const nx = WW < 760 ? -1.5 : -1; cam.lookAt(nx, 0, 0); cam.updateMatrixWorld();
+    const nx = WW < 760 ? -0.4 : -0.5; cam.lookAt(nx, 0, 0); cam.updateMatrixWorld();
     for (const id in tags) {
       v.copy(ROOMS[id].anchor).project(cam);
       tags[id].style.transform = `translate(${((v.x + 1) / 2 * WW).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px) translate(-50%,-50%)`;
@@ -179,7 +174,6 @@ function makeScene(canvas, labels, onPick) {
   function paint() {
     const room = {}; for (const d of DEVICES) if (d.room) room[d.room] = (room[d.room] || 0) + (W[d.id] || 0);
     for (const id in lit) { const k = level(room[id] || 0); lit[id].floor.emissiveIntensity = k * k * 0.42; if (lit[id].light) lit[id].light.intensity = k * k * 26; }
-    camW.emissiveIntensity = level(room.camper || 0) * 2.2;
     for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > 4 ? level(w) : 0;
       if (o.m) { o.m.emissiveIntensity = k * 1.5; o.s.material.opacity = k ? 0.3 + k * 0.6 : 0; o.s.scale.setScalar(0.9 + k * 2.6); }
       o.flow.w = w > 4 ? w : 0; o.flow.line.material.opacity = k ? 0.25 + k * 0.5 : 0; }
