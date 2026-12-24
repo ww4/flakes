@@ -36,8 +36,8 @@
 #   A6 R13 kitchen corner     B6 R12 overhead lights: kitchen,
 #                             master, bathroom. Moved here 2026-12-24
 #                             14:27, normal arrow (even row). Was R16,
-#                             the kettle (240 V, ~2,930 W, 8 minutes of
-#                             use in 10 days), which is now unclamped.
+#                             the kettle (240 V), which is now spotted
+#                             on the mains instead (see kettleSignature).
 #   C1 L4  PC closet          C4 R18 living room mini split (240 V)
 #   C2 L1  master + bath      C5 L6  water heater (240 V)
 #          outlets, mudroom freezer. Moved from L10 (behind-oven left,
@@ -466,6 +466,67 @@ let
     sampling_size = 2000;
   };
 
+  # The kettle, without a clamp (Chris, 2026-12-24: "it's 220 volts at 3,000 W
+  # for maybe a couple of minutes, that's a pretty distinctive signature").
+  # Total watts alone are not enough (other ~3 kW blips look the same), but
+  # the two mains clamps see it as the SAME unexplained step, ~1,470 W, on
+  # both legs at once. Replayed over 2026-12-14..24 (55,000 samples, one a
+  # minute) against the clamp it had then: 11 of 12 runs found, no false ones.
+  # The miss was a run whose only stored sample fell on its edge, before the
+  # mains reading caught up. Rule: the left leg's unexplained watts sit
+  # 1,380-1,560 over their 15-minute median, and the right leg's step matches
+  # it within 80 W, or is 650-950 W bigger (the toaster running too, 12-16
+  # 07:29). It has to hold for a second poll, which drops the blips where the
+  # Refoss updates a mains channel before the circuit's own.
+  #
+  # Legs, from the breaker's row: odd = left lug, even = right; the one-clamp
+  # 240 V loads (mult 2) draw their reading on both.
+  onLeg = odd: c: (c.mult or 1) == 2
+    || lib.mod (lib.toInt (builtins.substring 1 (-1) c.breaker)) 2 == (if odd then 1 else 0);
+  legs = [ { id = "left"; name = "Left"; main = "a1"; odd = true; } { id = "right"; name = "Right"; main = "b1"; odd = false; } ];
+  legSensor = l: {
+    name = "${l.name} leg unexplained power";
+    unique_id = "${l.id}_leg_unexplained_power";
+    default_entity_id = "sensor.${l.id}_leg_unexplained_power";
+    unit_of_measurement = "W";
+    device_class = "power";
+    state_class = "measurement";
+    state = "{{ (${watts l.main} - (${lib.concatMapStringsSep " + " (c: watts c.port) (lib.filter (onLeg l.odd) circuits)})) | round(1) }}";
+    availability = "{{ ${hasPort l.main} }}";
+  };
+  legMedian = l: {
+    platform = "statistics";
+    name = "${l.name} leg unexplained median";
+    unique_id = "${l.id}_leg_unexplained_median";
+    entity_id = "sensor.${l.id}_leg_unexplained_power";
+    state_characteristic = "median";
+    max_age = { minutes = unmonitoredMedianMinutes; };
+    sampling_size = 2000;
+  };
+  legStep = id: "((states('sensor.${id}_leg_unexplained_power') | float(0)) - (states('sensor.${id}_leg_unexplained_median') | float(0)))";
+  kettleSignature = {
+    name = "Kettle signature";
+    unique_id = "kettle_signature";
+    default_entity_id = "binary_sensor.kettle_signature";
+    state = "{% set l = ${legStep "left"} %}{% set extra = ${legStep "right"} - l %}"
+      + "{{ 1380 <= l <= 1560 and ((extra | abs) <= 80 or 650 <= extra <= 950) }}";
+    delay_on = { seconds = 10; }; # polls are 15 s apart: still true at the next one
+    availability = "{{ has_value('sensor.left_leg_unexplained_median') and has_value('sensor.right_leg_unexplained_median') }}";
+  };
+  # Same unique_ids as when it had a clamp, so its entities, energy total and
+  # history carry straight on.
+  kettlePower = {
+    name = "Kettle power";
+    unique_id = "circuit_kettle_power";
+    default_entity_id = "sensor.kettle_power";
+    unit_of_measurement = "W";
+    device_class = "power";
+    state_class = "measurement";
+    state = "{{ (2 * ${legStep "left"} if is_state('binary_sensor.kettle_signature', 'on') else 0) | round(1) }}";
+    availability = "{{ has_value('sensor.unmonitored_power') }}";
+    attributes = { detected_from = "both mains clamps"; signature = "equal ~1,470 W steps on both legs"; };
+  };
+
   # The network closet clamp (C1, L4) split into what's on it (Chris,
   # 2026-12-15). Measured that day, Wallace off, closet ~150 W:
   #   fan          ~20 W  off 17:40:22 / on 17:41:24, steps ~-28 / +25 W
@@ -733,7 +794,7 @@ in
             state = "{{ (states('sensor.house_power') | float - (${sumOf (map (c: c.id) circuits)})) | round(1) }}";
             availability = "{{ has_value('sensor.house_power') }}";
           }
-          ] ++ lib.concatMap splitSensors splits ++ lib.concatMap pairSensors pairSplits ++ map detectedSensor detected ++ closetSensors ++ [
+          ] ++ lib.concatMap splitSensors splits ++ lib.concatMap pairSensors pairSplits ++ map detectedSensor detected ++ map legSensor legs ++ [ kettlePower ] ++ closetSensors ++ [
           {
             name = "Kitchen fridge compressor power";
             unique_id = "kitchen_fridge_compressor_power";
@@ -745,7 +806,7 @@ in
             availability = "{{ has_value('sensor.kitchen_fridge_power') }}";
           }
         ];
-        binary_sensor = [{
+        binary_sensor = [ kettleSignature {
           name = "Kitchen fridge door";
           unique_id = "kitchen_fridge_door";
           default_entity_id = "binary_sensor.kitchen_fridge_door";
@@ -762,7 +823,7 @@ in
         ++ [ (energy "house" "House") ]
         ++ map splitEnergy (lib.concatMap (sp: [ sp.small sp.big ]) splits)
         ++ map splitEnergy (lib.concatMap (sp: [ sp.a sp.b ]) pairSplits)
-        ++ [ c2Baseline unmonitoredMedian ]
+        ++ [ c2Baseline unmonitoredMedian (energy "kettle" "Kettle") ] ++ map legMedian legs
         ++ map (a: (energy a.id a.name) // { unique_id = "detected_${a.id}_energy"; }) detected
         ++ closetEnergy
         ++ map peakSensor coldStorage

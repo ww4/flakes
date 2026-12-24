@@ -79,7 +79,7 @@ function draw() {
     house3d.set(w, splitModes(m));
     // the Roku keeps no history, so the TV is only lit in the live view
     house3d.playing({ tv: S.at === null && S.now.tv, stereo: S.at === null ? S.now.on.includes("stereo_on") : S.day.stereo && S.day.stereo[S.at] }); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
-    for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = v.prop || v.id === "griddle" && x < 4 ? "" : `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
+    for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = v.id === "griddle" && x < 4 ? "" : `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
     for (const [id, b] of Object.entries(house3d.tags)) {
       const r = ROOMS[id], x = DEVICES.reduce((s, v) => s + (v.room === id ? w[v.id] || 0 : 0), 0), t = r.temp && m.temps[r.temp];
       b.innerHTML = `${r.name}<b>${t != null && t !== undefined && r.temp ? Math.round(t) + "° " : ""}<span>${x >= 4 ? fmtW(x) : r.temp ? "" : "idle"}</span></b>`;
@@ -101,7 +101,7 @@ function onFor(id, end) {
   const min = (end - i) * 5; return i < 0 ? "on all day" : min < 5 ? "just started" : min < 60 ? `on for ${min} min` : `on for ${Math.floor(min / 60)} h ${min % 60} min`;
 }
 function running(m, live) {
-  const end = S.at === null ? 288 : S.at, list = DEVICES.filter(d => !d.prop).filter(d => !S.room || d.room === S.room).sort((a, b) => (m.watts[b.id] || 0) - (m.watts[a.id] || 0));
+  const end = S.at === null ? 288 : S.at, list = DEVICES.filter(d => !S.room || d.room === S.room).sort((a, b) => (m.watts[b.id] || 0) - (m.watts[a.id] || 0));
   const on = list.filter(d => (m.watts[d.id] || 0) >= 5), off = list.filter(d => (m.watts[d.id] || 0) < 5 && d.id !== "unmonitored");
   const air = splitModes(m);
   $("running").innerHTML = on.map(d => { const ice = d.defrost && m.on.includes(d.defrost);
@@ -153,7 +153,7 @@ function scrubTo(i) { i = Math.max(0, Math.min(288, i)); S.at = i >= 288 ? null 
 /* ---- today ---- */
 function today() {
   const T = S.day.today, house = T.house || 0;
-  let rows = DEVICES.filter(d => d.id !== "unmonitored" && !d.prop).map(d => [d.name, T[d.id] || 0, d.group]);
+  let rows = DEVICES.filter(d => d.id !== "unmonitored").map(d => [d.name, T[d.id] || 0, d.group]);
   rows.push(["Everything else", Math.max(0, house - rows.reduce((s, r) => s + r[1], 0)), "rest"]);
   rows.sort((a, b) => b[1] - a[1]); const small = rows.slice(9); rows = rows.slice(0, 9).filter(r => r[1] > 0.005);
   const rest = small.reduce((s, r) => s + r[1], 0); if (rest > 0.005) rows.push([small.filter(r => r[1] > 0.005).length + " smaller things", rest, "rest"]);
