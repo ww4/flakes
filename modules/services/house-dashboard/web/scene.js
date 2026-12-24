@@ -46,7 +46,7 @@ const DEVICES = [
   { id: "laundry_freezer", face: "w", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [8.9, 0, 38.5], size: [2, 0.8, 4] },
   { id: "dining_freezer", face: "e", name: "Dining freezer", short: "Freezer", room: "dining", group: "cold", at: [11.75, 0, 38.6], size: [2.3, 0.8, 4] },
   { id: "mudroom_freezer", face: "n", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [29.05, 0, 34.35], size: [6.2, 0.98, 2.6] },
-  { id: "pc_closet", face: "e", name: "Network closet", room: "master", group: "rest", at: [26.4, 0.55, 30.8], size: [2.4, 0.85, 2.2] },
+  { id: "pc_closet", face: "e", name: "Network closet", room: "master", group: "rest", at: [26.3, 0.5, 30.75], size: [2.5, 1.15, 2.9] },
   { id: "master_bath_outlets_only", name: "Master and bath outlets", room: "master", group: "rest", at: null },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
 ];
@@ -56,6 +56,7 @@ const GROUPS = {
   water: ["Hot water", "#3f8fd6"], home: ["Kitchen and laundry", "#b08a1e"],
 };
 
+const CABINET = 0x54342a, BUTCHER = 0xa47b55; // from the kitchen photos: dark cherry, butcher block
 // What each appliance looks like. "hot" parts light up when it runs.
 const fridge = ({ W, H, D, box }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 1.01, 0.025, 0.03, "dark", 0, H * 0.68, D / 2); box(W * 1.01, 0.03, 0.03, "hot", 0, H * 0.985, D / 2);
   box(0.035, H * 0.2, 0.06, "dark", -W * 0.38, H * 0.82, D / 2 + 0.03); box(0.035, H * 0.3, 0.06, "dark", -W * 0.38, H * 0.48, D / 2 + 0.03); };
@@ -72,7 +73,7 @@ const APPLIANCES = {
     box(W * 0.66, H * 0.3, 0.02, "hot", 0, H * 0.5, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "steel", 0, H * 0.78, D / 2 + 0.04); },
   // vent hood: a flat rim, four sloping sides, and a square chimney against the
   // wall up to the ceiling, on its plywood panel
-  oven_outlet_right: ({ W, H, D, box, canopy, disc }) => { box(W * 0.98, H * 1.06, 0.04, "wood", 0, H * 0.5, -D / 2 + 0.02);
+  oven_outlet_right: ({ W, H, D, box, canopy, disc }) => { box(W * 0.98, H * 1.06, 0.04, "plywood", 0, H * 0.5, -D / 2 + 0.02);
     box(W, 0.07, D, "steel", 0, 0.035, 0); canopy([W, D, 0], [W * 0.29, D * 0.42, -D * 0.29], 0.3, "steel", 0.07); box(W * 0.29, H - 0.37, D * 0.42, "steel", 0, 0.37 + (H - 0.37) / 2, -D * 0.29);
     for (let i = 0; i < 4; i++) disc(0.018, 0.02, "hot", W * (0.3 + i * 0.045), 0.035, D / 2 + 0.005, true); box(W * 0.8, 0.015, D * 0.75, "hot", 0, -0.005, 0); },
   griddle: ({ W, H, D, box }) => { box(W, H * 0.6, D, "dark", 0, H * 0.3, 0); box(W * 0.94, 0.03, D * 0.9, "hot", 0, H * 0.72, 0); for (const x of [-0.5, 0.5]) box(0.05, 0.05, D * 0.5, "dark", x * W, H * 0.6, 0); },
@@ -80,16 +81,23 @@ const APPLIANCES = {
   toaster: ({ W, H, D, box }) => { box(W, H * 0.9, D, "steel", 0, H * 0.5, 0); box(W * 1.03, H * 0.16, D * 1.04, "dark", 0, H * 0.08, 0); for (const z of [-0.2, 0.2]) box(W * 0.74, 0.03, D * 0.17, "hot", 0, H * 0.96, z * D); box(0.05, 0.05, 0.08, "dark", W * 0.53, H * 0.6, 0); },
   kettle: ({ W, H, cone, disc, ring, box }) => { disc(W * 0.52, 0.05, "hot", 0, 0.025, 0); cone(W * 0.3, W * 0.46, H * 0.78, "steel", 0, 0.05 + H * 0.39, 0); disc(W * 0.28, 0.04, "dark", 0, H * 0.88, 0); ring(H * 0.27, 0.025, "dark", W * 0.45, H * 0.52, 0); box(0.09, 0.05, 0.06, "steel", -W * 0.4, H * 0.72, 0); },
   kitchen_corner_outlets: ({ W, H, D, box, disc }) => { box(W, H, D, "dark", 0, H / 2, 0); box(W * 0.66, H * 0.6, 0.02, "hot", -W * 0.12, H * 0.5, D / 2 + 0.005); box(W * 0.62, 0.03, 0.05, "steel", -W * 0.12, H * 0.86, D / 2 + 0.03); for (const y of [0.25, 0.5, 0.75]) disc(0.035, 0.03, "steel", W * 0.36, y * H, D / 2 + 0.01, true); },
-  dishwasher: ({ W, H, D, box }) => { box(W, H, D, "steel", 0, H / 2, 0); box(W * 1.02, 0.04, D * 1.02, "wood", 0, H + 0.01, 0); box(W * 0.94, 0.06, 0.02, "hot", 0, H * 0.92, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "dark", 0, H * 0.8, D / 2 + 0.04); },
+  dishwasher: ({ W, H, D, box }) => { H = 0.8; box(W, H, D, "steel", 0, H / 2, 0); box(W * 1.02, 0.05, D * 1.04, "wood", 0, 0.825, 0); box(W * 0.94, 0.06, 0.02, "hot", 0, H * 0.92, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "dark", 0, H * 0.8, D / 2 + 0.04); },
   // the island's outlets: a pressure cooker stands on it in Chris's photo
-  island_outlets: ({ W, H, D, box, disc }) => { box(W * 0.94, H, D * 0.9, "dark", 0, H / 2 - 0.03, 0); box(W, 0.06, D, "wood", 0, H, 0); disc(0.15, 0.26, "steel", W * 0.28, H + 0.16, 0); disc(0.16, 0.035, "hot", W * 0.28, H + 0.29, 0); disc(0.15, 0.07, "dark", W * 0.28, H + 0.33, 0); },
+  island_outlets: ({ W, H, D, box, disc }) => { box(W * 0.97, 0.8, D * 0.94, "cab", 0, 0.4, 0); box(W, 0.05, D, "wood", 0, 0.825, 0); disc(0.15, 0.26, "steel", W * 0.28, H + 0.16, 0); disc(0.16, 0.035, "hot", W * 0.28, H + 0.29, 0); disc(0.15, 0.07, "dark", W * 0.28, H + 0.33, 0); },
   washer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.04, 0.04, "steel", W * 0.25, H + 0.1, -D * 0.33, true);
     box(W * 0.78, 0.02, D * 0.6, "hot", 0, H + 0.002, D * 0.08); box(W * 0.75, 0.035, D * 0.575, "body", 0, H + 0.012, D * 0.08); box(W * 0.2, 0.02, 0.04, "steel", 0, H + 0.03, D * 0.35); }, // closed lid; its seam lights up
   dryer: ({ W, H, D, box, disc }) => { box(W, H, D, "body", 0, H / 2, 0); box(W, 0.18, D * 0.16, "body", 0, H + 0.09, -D * 0.42); disc(0.045, 0.04, "steel", W * 0.25, H + 0.1, -D * 0.33, true);
     box(W * 0.66, H * 0.56, 0.02, "hot", 0, H * 0.53, D / 2); box(W * 0.61, H * 0.51, 0.045, "body", 0, H * 0.53, D / 2 + 0.005); box(0.04, H * 0.16, 0.05, "steel", W * 0.25, H * 0.53, D / 2 + 0.04); }, // square front door
   water_heater: ({ W, H, cone, disc, box }) => { cone(W / 2, W / 2, H, "steel", 0, H / 2, 0); disc(W * 0.51, 0.03, "dark", 0, H * 0.06, 0); disc(W * 0.51, 0.07, "hot", 0, H * 0.9, 0); disc(W * 0.42, 0.04, "steel", 0, H + 0.02, 0);
     for (const x of [-0.2, 0.2]) disc(0.035, 0.22, "copper", x * W, H + 0.12, 0); for (const y of [0.3, 0.65]) box(0.16, 0.2, 0.04, "hot", 0, y * H, W / 2); },
-  pc_closet: ({ W, H, D, box }) => { box(W, H, D, "dark", 0, H / 2, 0); for (let i = 0; i < 4; i++) { box(W * 0.88, H * 0.16, 0.03, "steel", 0, H * (0.16 + i * 0.22), D / 2 + 0.005); for (let j = 0; j < 4; j++) box(0.04, 0.04, 0.02, "hot", W * (-0.34 + j * 0.1), H * (0.16 + i * 0.22), D / 2 + 0.03); } box(W * 0.8, 0.02, D * 0.6, "hot", 0, H + 0.005, 0); },
+  // a shelf rack: two PC towers below, the row of external drives, the network switch on top
+  pc_closet: ({ W, H, D, box, disc }) => {
+    for (const x of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) box(0.03, H, 0.03, "steel", x * W, H / 2, z * D);
+    for (const y of [0.03, 0.6, 0.86]) box(W, 0.025, D, "steel", 0, y * H, 0);
+    for (const x of [-0.25, 0.25]) { box(W * 0.36, H * 0.48, D * 0.86, "dark", x * W, H * 0.29, 0); disc(W * 0.135, 0.02, "hot", x * W, H * 0.2, D * 0.435, true); disc(W * 0.115, 0.03, "dark", x * W, H * 0.2, D * 0.435, true); disc(W * 0.04, 0.04, "steel", x * W, H * 0.2, D * 0.435, true); box(W * 0.24, 0.018, 0.02, "hot", x * W, H * 0.38, D * 0.435); box(W * 0.24, 0.02, 0.02, "steel", x * W, H * 0.45, D * 0.435); box(0.03, 0.03, 0.02, "ledA", (x + 0.13) * W, H * 0.49, D * 0.44); }
+    for (let i = 0; i < 6; i++) { box(W * 0.11, H * 0.19, D * 0.7, "dark", W * (-0.4 + i * 0.16), H * 0.71, 0.02); box(0.028, 0.045, 0.02, i % 2 ? "ledA" : "ledB", W * (-0.4 + i * 0.16), H * 0.66, D * 0.37 + 0.025); }
+    box(W * 0.92, H * 0.09, D * 0.62, "body", 0, H * 0.92, D * 0.1); for (let i = 0; i < 8; i++) { box(W * 0.075, 0.035, 0.02, "dark", W * (-0.37 + i * 0.105), H * 0.915, D * 0.415); box(0.022, 0.02, 0.022, i % 3 ? "ledB" : "ledA", W * (-0.37 + i * 0.105), H * 0.952, D * 0.415); }
+    for (const x of [-0.3, 0.3]) box(0.02, 0.24, 0.02, "dark", x * W, H * 0.96 + 0.12, -D * 0.12); box(W * 0.7, 0.05, D * 0.16, "dark", 0, H * 0.97, -D * 0.12); }, // router with antennas
   kitchen_fridge_unit: fridge, dining_fridge: fridge, laundry_freezer: chest, dining_freezer: chest, mudroom_freezer: chest,
   living_room_minisplit: split, master_minisplit: split,
 };
@@ -158,15 +166,31 @@ function makeScene(canvas, labels, onPick, onView) {
   for (const [a, b] of [[6, 7.8], [7.95, 11.85], [12, 13.8]]) pane(a, 5.1, b, 5.3, 0.5);
   block(0.75, 33.1, 1.2, 34.8, 0.8, mat(0x5b6577), 0.5); // breaker panel: where the power comes in
   // counters, fixtures and a little furniture for scale
-  const counter = mat(0x6f665b), soft = mat(0x55637c), white = mat(0xdfe5ee);
-  block(0.75, 23.3, 2.75, 28.35, 0.85, counter); block(1, 24.4, 2.4, 26.9, 0.05, white, 0.84); block(0.75, 19.15, 2.75, 21.3, 0.85, counter);
-  block(2.75, 19.15, 8.8, 21.1, 0.85, counter); block(8.8, 19.15, 10.8, 21.1, 1.45, counter);        // toaster run, pantry
-  block(7.75, 25.05, 11.5, 27, 0.85, counter); block(11.2, 30.3, 12.9, 32.4, 0.85, counter); block(0.75, 31, 2.75, 32.4, 0.85, counter);         // peninsula leg, microwave stand
+  const cab = mat(CABINET), top = mat(BUTCHER), oak = mat(0x8a5f3a), soft = mat(0x55637c), white = mat(0xdfe5ee), black = mat(0x1d2127, { roughness: 0.6 }), seam = mat(0x2a1a13);
+  // a run of base cabinets under butcher block; doors: [side the doors face, count]
+  const cabinets = (x1, y1, x2, y2, face, n) => {
+    block(x1, y1, x2, y2, 0.8, cab); block(x1 - 0.06, y1 - 0.06, x2 + 0.06, y2 + 0.06, 0.05, top, 0.8);
+    for (let i = 1; i < n; i++) { const f = i / n; if (face === "e") block(x2 - 0.02, y1 + (y2 - y1) * f - 0.05, x2 + 0.03, y1 + (y2 - y1) * f + 0.05, 0.7, seam, 0.05); else { const y = face === "n" ? y2 : y1; block(x1 + (x2 - x1) * f - 0.05, y - 0.03, x1 + (x2 - x1) * f + 0.05, y + 0.03, 0.7, seam, 0.05); } }
+  };
+  cabinets(0.75, 23.3, 2.75, 28.35, "e", 3); cabinets(0.75, 19.15, 2.75, 21.3, "e", 1); cabinets(2.75, 19.15, 8.8, 21.1, "n", 4); // sink run, corner, toaster run
+  cabinets(0.75, 31, 2.75, 32.4, "e", 1); cabinets(11.2, 30.3, 12.9, 32.4, "s", 1); cabinets(7.75, 25.05, 11.5, 27, "n", 3);      // right of the stove, microwave stand, peninsula leg
+  block(8.8, 19.15, 10.8, 21.1, 1.45, cab); block(9.77, 21.08, 9.85, 21.14, 1.35, seam, 0.05);                                  // tall pantry
+  block(1, 24.4, 2.4, 26.9, 0.03, white, 0.84); block(1.15, 24.6, 2.25, 25.55, 0.012, mat(0xaab3c0), 0.866); block(1.15, 25.75, 2.25, 26.7, 0.012, mat(0xaab3c0), 0.866); block(0.9, 25.55, 1.1, 25.75, 0.3, black, 0.85); // double sink, faucet
+  // living room, north wall: TV with the stereo shelf above, west of the kitchen opening
+  block(3.9, 18.75, 10.2, 19.15, 1.06, wallM); block(5.7, 18.45, 9.1, 18.68, 0.56, black, 0.36); block(5.8, 18.4, 9, 18.47, 0.5, mat(0x2b3442, { roughness: 0.15, metalness: 0.3 }), 0.39);
+  block(4.2, 17.6, 9.9, 18.7, 0.035, white, 1.02); for (const x of [5.1, 8.9]) block(x - 0.06, 17.9, x + 0.06, 18.7, 0.16, white, 0.87);
+  const speaker = mat(0x3a241b); for (const x of [4.9, 8.95]) { block(x - 0.45, 17.65, x + 0.45, 18.6, 0.36, speaker, 1.055); for (const [y, q] of [[1.15, 0.1], [1.32, 0.055]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(q, q, 0.02, 20), black); c.rotation.x = Math.PI / 2; c.position.set(SX(x), y, SZ(17.64)); scene.add(c); } }
+  block(6, 17.7, 7.9, 18.6, 0.15, black, 1.055); for (const x of [7.05, 7.35]) block(x - 0.07, 17.64, x + 0.07, 17.72, 0.05, mat(0x7d8794), 1.1);
+  // wood stove in the northwest corner, pipe up to its ceiling box
+  block(1.3, 15.7, 3.9, 18.3, 0.03, mat(0x59606c), 0); block(1.6, 16, 3.6, 18, 0.62, black, 0.2); block(1.5, 15.9, 3.7, 18.1, 0.05, black, 0.8);
+  for (const x of [1.75, 3.45]) for (const y of [16.15, 17.85]) block(x - 0.09, y - 0.09, x + 0.09, y + 0.09, 0.2, black);
+  block(1.95, 15.92, 3.25, 16.02, 0.36, mat(0x4a3a30, { roughness: 0.2 }), 0.33); block(3.3, 15.88, 3.4, 16, 0.14, mat(0x9aa2ae), 0.45);
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.35, 20), black); pipe.position.set(SX(2.6), 1.52, SZ(17.2)); pipe.castShadow = true; scene.add(pipe); block(1.9, 16.5, 3.3, 17.9, 0.14, black, 2.12);
   block(19.3, 26.4, 24.1, 28.8, 0.4, white); block(19.7, 26.8, 23.7, 28.4, 0.02, mat(0x8f9bb0), 0.4); block(19.3, 24.3, 20, 25.8, 0.62, white); block(20, 24.5, 21.5, 25.6, 0.34, white); block(21.7, 19.3, 24.1, 21, 0.7, white);
   block(7, 5.7, 13.2, 8.3, 0.42, soft); block(30.6, 25.6, 35, 32.2, 0.4, soft); block(27.9, 9.4, 35.7, 13, 0.4, soft);
   block(19.4, 29.4, 24.2, 32.3, 0.06, mat(0x2a3040), 0.02);                                          // the stairwell
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 28), counter); table.position.set(SX(18.2), 0.7, SZ(37)); table.castShadow = true; scene.add(table);
-  block(17.8, 36.6, 18.6, 37.4, 0.65, counter);
+  const table = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 28), oak); table.position.set(SX(18.2), 0.7, SZ(37)); table.castShadow = true; scene.add(table);
+  block(17.8, 36.6, 18.6, 37.4, 0.65, oak);
 
   // trees
   const treeM = mat(0x2c4348), trunk = mat(0x3b3230);
@@ -229,13 +253,14 @@ function makeScene(canvas, labels, onPick, onView) {
 
   // appliances: dull when idle, glowing in their group's color when running
   const devs = {}, airs = [];
+  const ledA = mat(0x0c1a12, { emissive: 0x35ff8a, emissiveIntensity: 2 }), ledB = mat(0x0c141f, { emissive: 0x3aa8ff, emissiveIntensity: 2 });
   for (const d of DEVICES) if (d.at) {
     const g = new THREE.Group(), color = new THREE.Color(GROUPS[d.group][1]); g.position.set(...d.at); scene.add(g);
     const parts = APPLIANCES[d.id], turned = d.face === "e" || d.face === "w";
     g.rotation.y = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 }[d.face];
     const body = mat(0xc6cbd5, { emissive: color, emissiveIntensity: 0, roughness: 0.55 });          // the cabinet: a faint tint when on
-    const hot = mat(0x20262f, { emissive: ELEMENTS.includes(d.id) ? 0xff4a14 : color, emissiveIntensity: 0, roughness: 0.4 });             // burners, windows, slots: these light up
-    const M = { body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(0x9a7348), copper: mat(0xb0714a) };
+    const hot = mat(0x20262f, { emissive: ELEMENTS.includes(d.id) ? 0xff4a14 : d.id === "pc_closet" ? 0x2f9dff : color, emissiveIntensity: 0, roughness: 0.4 });             // burners, windows, slots: these light up
+    const M = { body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
     const add = (geo, m, x, y, z) => { const p = new THREE.Mesh(geo, M[m]); p.position.set(x, y, z); p.castShadow = p.receiveShadow = true; g.add(p); return p; };
     const [W, H, D] = turned ? [d.size[2], d.size[1], d.size[0]] : d.size;
     // front faces +z, width along x, y up from the base
@@ -277,7 +302,7 @@ function makeScene(canvas, labels, onPick, onView) {
     wide = narrow ? 15.6 / cam.aspect / 0.5 * 1.13 : Math.max(39, 58 / cam.aspect);
     cam.updateProjectionMatrix(); dirty = true;
   }
-  let dirty = true, seen = true, last = 0;
+  let blink = 0, dirty = true, seen = true, last = 0;
   const v = new THREE.Vector3(), look = new THREE.Vector3(), lookT = new THREE.Vector3();
   const put = (el, dy) => { el.style.transform = `translate(${((v.x + 1) / 2 * WW).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px) translate(-50%,${dy})`; };
   // picking a room moves the camera in and names what is there
@@ -320,6 +345,7 @@ function makeScene(canvas, labels, onPick, onView) {
     if (Math.abs(zoom - zoomT) > 0.002 || look.distanceTo(lookT) > 0.01) { zoom += (zoomT - zoom) * e; look.lerp(lookT, e); dirty = true; }
     if (moving || dirty) paint();
     let blowing = false;
+    if (!still && t - blink > 260) { blink = t; for (const l of [ledA, ledB]) l.emissiveIntensity = (W.pc_closet || 0) > 20 ? (Math.random() < 0.25 ? 0.5 : 2.4) : 0; dirty = true; } // activity lights: four frames a second
     for (const a of airs) if (a.on || a.power) { a.step(still ? 0 : dt); blowing = !still; }
     if (!moving && !dirty && !blowing) return; // nothing changed: the GPU rests
     if (dirty) place(); dirty = false;
