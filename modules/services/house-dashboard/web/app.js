@@ -41,6 +41,12 @@ function countTo(w) {
   if (S.at !== null || matchMedia("(prefers-reduced-motion: reduce)").matches) { shown = w; put(w); } else tween = requestAnimationFrame(step);
 }
 
+/* Which stove elements are in use, from the server: { small: share of the time on, ... } */
+const stoveAt = () => (S.at === null ? S.now.stove : S.day.stove && S.day.stove[S.at]) || {};
+function stoveSays() {
+  const e = stoveAt(), n = (e.small ? 1 : 0) + (e.small2 ? 1 : 0), l = (e.large ? 1 : 0) + (e.large2 ? 1 : 0);
+  return nameList([e.preheat > (e.oven || 0) ? "oven preheating" : e.oven || e.preheat ? "oven" : "", l === 2 ? "both large burners" : l ? "large burner" : "", n === 2 ? "both small burners" : n ? "small burner" : ""].filter(Boolean));
+}
 /* Heating or cooling? The living room unit reports its mode and the master
    follows it: the two never run against each other (Chris, 2026-12-24). The
    outdoor temperature only decides when that unit is off or on fan. A unit
@@ -76,7 +82,7 @@ function draw() {
 
   const d = daylight(m.t); $("stage").style.setProperty("--sky1", mix([8, 12, 24], [58, 86, 128], d)); $("stage").style.setProperty("--sky2", mix([24, 36, 62], [92, 112, 142], d));
   if (house3d) {
-    house3d.set(w, splitModes(m));
+    house3d.set(w, splitModes(m), stoveAt());
     // the Roku keeps no history, so the TV is only lit in the live view
     house3d.playing({ tv: S.at === null && S.now.tv, stereo: S.at === null ? S.now.on.includes("stereo_on") : S.day.stereo && S.day.stereo[S.at] }); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
     for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = v.id === "griddle" && x < 4 ? "" : `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
@@ -105,7 +111,7 @@ function running(m, live) {
   const on = list.filter(d => (m.watts[d.id] || 0) >= 5), off = list.filter(d => (m.watts[d.id] || 0) < 5 && d.id !== "unmonitored");
   const air = splitModes(m);
   $("running").innerHTML = on.map(d => { const ice = d.defrost && m.on.includes(d.defrost);
-    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
+    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
   $("quiet").textContent = off.length ? "Idle: " + off.map((d, i) => i ? d.name[0].toLowerCase() + d.name.slice(1) : d.name).join(", ") + "." : "";
   $("roomchip").hidden = !S.room; if (S.room) $("roomchip").textContent = ROOMS[S.room].name + " only. Show all";
 }

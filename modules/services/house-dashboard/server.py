@@ -79,6 +79,58 @@ def tv_playing() -> bool | None:
         return None
 
 
+# The stove's elements, told apart by watts. All are plain resistance, so their
+# watts corrected to 240 V repeat within 1% from day to day. Measured
+# 2026-12-13..24 (19 sessions): small burner 1,425-1,445, large burner
+# 2,465-2,480 (100 more while cold), oven at temperature 3,247-3,259, oven
+# preheating 3,685-3,754. The two small and the two large burners have NOT been
+# told apart yet: "small" and "large" are drawn on the front ones, the ones
+# that get used (Chris: the big one is front right).
+ELEMENTS = {"small": 1440, "large": 2472, "oven": 3252, "preheat": 3715}
+STOVE_SETS = [
+    (sum(ELEMENTS[e.rstrip("2")] for e in c), c) for c in (
+        ("small",), ("large",), ("oven",), ("preheat",), ("small", "small2"), ("small", "large"), ("oven", "small"),
+        ("large", "large2"), ("preheat", "small"), ("oven", "large"), ("preheat", "large"), ("oven", "small", "large"),
+        ("preheat", "small", "large"))]
+
+
+def stove_elements(watts: float, volts: float) -> tuple[str, ...]:
+    """Which elements draw this much. Empty when off, or when no combination is
+    within 5%: a poll that caught an element switching reads a partial value."""
+    if watts < 900:
+        return ()
+    w = watts * (120 / volts) ** 2
+    total, best = min(STOVE_SETS, key=lambda c: abs(c[0] - w))
+    return best if abs(total - w) <= 0.05 * total else ()
+
+
+def stove(start: int, end: int, bucket: int) -> list[dict[str, float]]:
+    """Share of the time each element was on, per bucket. The thermostat and the
+    burner knobs switch the elements every 15-60 s, so this needs the raw 15 s
+    readings, not averages."""
+    def points(query: str, step: int) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for t in range(start, end + 1, 86400):  # Prometheus caps a query at 11,000 points
+            for r in prom("query_range", query=query, start=t, end=min(t + 86400 - step, end), step=step):
+                out.update((int(ts), float(v)) for ts, v in r["values"])
+        return out
+    watts = points('homeassistant_sensor_power_w{entity="sensor.stove_power"}', 15)
+    volts = points('refoss_voltage_volts{circuit="stove"}', 60)
+    seen = {t: stove_elements(w, volts.get(start + (t - start) // 60 * 60) or 121.0) for t, w in watts.items()}
+    out: list[dict[str, float]] = [{} for _ in range((end - start) // bucket + 1)]
+    for t, on in seen.items():
+        if on == ("small", "large"):
+            # 3,912 W is close to a cold preheat (3,715 and up to 3,850). With
+            # the oven in use and neither burner seen alone, it is the preheat.
+            near = {seen.get(t + d) for d in range(-120, 121, 15)}
+            if near & {("oven",), ("preheat",)} and not near & {("small",), ("large",)}:
+                on = ("preheat",)
+        for e in on:
+            b = out[(t - start) // bucket]
+            b[e] = round(b.get(e, 0) + 15 / bucket, 3)
+    return out
+
+
 def now() -> Json:
     t = time.time()
     states = prom("query", query="homeassistant_binary_sensor_state")
@@ -95,6 +147,8 @@ def now() -> Json:
         "humidity": {short(r["metric"], "_thermometer_humidity"): float(r["value"][1])
                      for r in prom("query", query='homeassistant_sensor_humidity_percent{entity=~".+_thermometer_humidity"}')},
         "on": [short(r["metric"], "") for r in states if r["value"][1] == "1"],
+        # The last two minutes: an element between its on cycles is still in use.
+        "stove": stove(int(t) - 120, int(t), 121)[0],
         "tv": tv_playing(),
         "setpoint": fahrenheit(target[0]["value"][1]) if target else None,
         "mode": mode[0]["metric"]["mode"] if mode else None,
@@ -130,6 +184,7 @@ def day() -> Json:
         # keep their true energy instead of being hit or missed.
         "watts": series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1)),
         "temps": series(TEMP, "_thermometer_temperature", fahrenheit),
+        "stove": stove(start, end, STEP),
         "cooling": next(iter(series(MODE.replace("}", ',mode="cool"}'), "", float).values()), None),
         "stereo": next(iter(series('homeassistant_binary_sensor_state{entity="binary_sensor.stereo_on"}', "", float).values()), None),
         "today": energy,

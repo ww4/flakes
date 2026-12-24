@@ -67,9 +67,9 @@ const split = ({ W, H, D, box, disc }) => { box(W, H, D * 0.72, "body", 0, H / 2
 const ELEMENTS = ["griddle", "stove", "toaster", "kettle", "kitchen_corner_outlets"];
 const APPLIANCES = {
   stove: ({ W, H, D, box, disc, coil }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 0.98, 0.02, D * 0.84, "body", 0, H + 0.01, D * 0.05);
-    for (const [x, z, q] of [[-0.23, 0.26, 0.15], [0.23, 0.26, 0.115], [-0.23, -0.12, 0.115], [0.23, -0.12, 0.15]]) { disc(W * q * 1.25, 0.012, "steel", x * W, H + 0.024, z * D); for (const f of [1, 0.66, 0.32]) coil(W * q * f, 0.016, "hot", x * W, H + 0.04, z * D); }
+    for (const [el, x, z, q] of [["small", -0.23, 0.26, 0.115], ["large", 0.23, 0.26, 0.15], ["large2", -0.23, -0.12, 0.15], ["small2", 0.23, -0.12, 0.115]]) { disc(W * q * 1.25, 0.012, "steel", x * W, H + 0.024, z * D); for (const f of [1, 0.66, 0.32]) coil(W * q * f, 0.016, el, x * W, H + 0.04, z * D); }
     box(W, 0.3, D * 0.12, "body", 0, H + 0.15, -D * 0.44); box(W * 0.34, 0.1, 0.02, "dark", 0, H + 0.18, -D * 0.375); for (const x of [-0.4, -0.29, 0.29, 0.4]) disc(0.03, 0.04, "steel", x * W, H + 0.18, -D * 0.37, true);
-    box(W * 0.66, H * 0.3, 0.02, "hot", 0, H * 0.5, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "steel", 0, H * 0.78, D / 2 + 0.04); },
+    box(W * 0.66, H * 0.3, 0.02, "oven", 0, H * 0.5, D / 2 + 0.005); box(W * 0.8, 0.035, 0.06, "steel", 0, H * 0.78, D / 2 + 0.04); }, // as the cook faces it: big burners front right and back left
   // vent hood: a flat rim, four sloping sides, and a square chimney against the
   // wall up to the ceiling, on its plywood panel
   oven_outlet_right: ({ W, H, D, box, canopy, disc }) => { box(W * 0.98, H * 1.06, 0.04, "plywood", 0, H * 0.5, -D / 2 + 0.02);
@@ -214,8 +214,10 @@ function makeScene(canvas, labels, onPick, onView) {
       [[9, 8.6], [14.5, 9.4], [19.9, 10.8], [25, 12.4], [30, 15]], [[9, 7.8], [14.5, 7.3], [19.9, 6.9], [25, 5.4], [31, 4.4]]],
     master_minisplit: [
       [[29.5, 25.4], [26.5, 23], [22, 22.4], [18, 22.4], [14, 23.6]], [[29.5, 24.6], [26.8, 21.5], [26, 18.9], [26.6, 15.4], [30.5, 13.2]]] };
+  // The vent hood runs the same drawing backwards: air gathers from the room and
+  // over the burners, brightening as it is pulled up into the canopy.
   function air(id, parent, W, D) {
-    const u = { t: { value: 0 }, power: { value: 0 }, color: { value: new THREE.Color() } };
+    const inward = !DRIFT[id], u = { t: { value: 0 }, power: { value: 0 }, color: { value: new THREE.Color(0x8fd0ff) } };
     const shader = frag => new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: "attribute vec2 lane; varying vec2 q, L; void main(){ q = uv; L = lane; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
       fragmentShader: `uniform float t, power; uniform vec3 color; varying vec2 q, L;
@@ -223,9 +225,11 @@ function makeScene(canvas, labels, onPick, onView) {
           #include <colorspace_fragment>
         }` });
     // the sheet: soft across its width, strongest at the louver, faint broad bands moving outward
-    const sheetM = shader("a = pow(side, 1.3) * pow(1.0 - q.x, 1.25) * smoothstep(0.0, 0.04, q.x) * (0.46 + 0.05 * sin(q.x * 16.0 - t * 5.0 + sin(q.y * 7.0) * 0.8));");
+    const sheetM = inward ? shader("a = pow(side, 1.3) * pow(q.x, 1.5) * (1.0 - smoothstep(0.93, 1.0, q.x)) * (0.34 + 0.05 * sin(q.x * 16.0 - t * 5.0 + sin(q.y * 7.0) * 0.8));")
+      : shader("a = pow(side, 1.3) * pow(1.0 - q.x, 1.25) * smoothstep(0.0, 0.04, q.x) * (0.46 + 0.05 * sin(q.x * 16.0 - t * 5.0 + sin(q.y * 7.0) * 0.8));");
     // a line: a long tail behind a soft head; two per lane so one is always in view
-    const lineM = shader("float p = fract(q.x * L.y - t + L.x); a = side * pow(p, 1.6) * (1.0 - smoothstep(0.9, 1.0, p)) * smoothstep(0.0, 0.08, q.x) * pow(1.0 - q.x, 0.9) * 0.75;");
+    const lineM = inward ? shader("float p = fract(q.x * L.y - t + L.x); a = side * pow(p, 1.6) * (1.0 - smoothstep(0.9, 1.0, p)) * smoothstep(0.0, 0.3, q.x) * (1.0 - smoothstep(0.94, 1.0, q.x)) * (0.25 + 0.6 * q.x);")
+      : shader("float p = fract(q.x * L.y - t + L.x); a = side * pow(p, 1.6) * (1.0 - smoothstep(0.9, 1.0, p)) * smoothstep(0.0, 0.08, q.x) * pow(1.0 - q.x, 0.9) * 0.75;");
     const driftM = shader("float p = fract(q.x * L.y - t * 0.5 + L.x); a = side * pow(p, 1.4) * (1.0 - smoothstep(0.82, 1.0, p)) * smoothstep(0.0, 0.15, q.x) * smoothstep(1.0, 0.6, q.x) * 0.17;");
     const strip = (rows, m, holder) => { // rows of [left, right, along, lane, repeats]
       const pos = [], uv = [], lane = [], idx = []; let base = 0;
@@ -235,9 +239,10 @@ function makeScene(canvas, labels, onPick, onView) {
     };
     // height above the unit's base along the throw; the unit hangs 0.95 up
     const THROW = { heat: [[0.02, 0], [-0.22, 0.35], [-0.42, 0.95], [-0.47, 1.9], [-0.48, 3.4]], cool: [[0.06, 0], [0.1, 0.6], [0.04, 1.4], [-0.16, 2.4], [-0.4, 3.6]] }, K = 40, sets = {};
+    if (inward) { delete THROW.heat; THROW.cool = [[-0.42, 2.1], [-0.5, 1.4], [-0.5, 0.75], [-0.38, 0.15], [0.02, -0.42 * D]]; } // from the room, over the burners, up
     for (const way in THROW) {
       const c = new THREE.CatmullRomCurve3(THROW[way].map(([y, z]) => new THREE.Vector3(0, y, D / 2 + z)));
-      const at = (x, f) => { const p = c.getPoint(f); return [x * W * (1 + f * 0.9), p.y, p.z - Math.abs(x) * f * f * 0.9]; }; // x: -0.5..0.5 across, spreading
+      const at = (x, f) => { const p = c.getPoint(f); const o = inward ? 1 - f : f; return [x * W * (inward ? 0.8 + o * 1.1 : 1 + f * 0.9), p.y, p.z - Math.abs(x) * o * o * 0.9]; }; // x: -0.5..0.5 across, spreading
       const sheet = []; const S2 = 14; // the sheet in slices, so it can bow at the edges
       for (let i = 0; i < S2; i++) sheet.push([i / S2 - 0.5, (i + 1) / S2 - 0.5]);
       const m1 = strip(sheet.map(([a, b]) => ({ lane: 0, rep: 1, pts: Array.from({ length: K + 1 }, (_, k) => [at(a, k / K), at(b, k / K)]) })), sheetM, parent);
@@ -245,9 +250,9 @@ function makeScene(canvas, labels, onPick, onView) {
       const N = 9, m2 = strip(Array.from({ length: N }, (_, i) => { const x = (i + 0.5) / N - 0.5, w = 0.017; return { lane: (i * 0.382) % 1, rep: 1.15, pts: Array.from({ length: K + 1 }, (_, k) => { const f = k / K, l = at(x - w, f), r = at(x + w, f); l[1] += 0.02; r[1] += 0.02; return [l, r]; }) }; }), lineM, parent);
       sets[way] = [m1, m2];
     }
-    const n = new THREE.Vector3(), drift = strip(DRIFT[id].flatMap((path, j) => [-1, 1].map(o => { const c = new THREE.CatmullRomCurve3(path.map(([x, y]) => new THREE.Vector3(SX(x), 0.5, SZ(y))), false, "centripetal");
+    const n = new THREE.Vector3(), drift = strip((DRIFT[id] || []).flatMap((path, j) => [-1, 1].map(o => { const c = new THREE.CatmullRomCurve3(path.map(([x, y]) => new THREE.Vector3(SX(x), 0.5, SZ(y))), false, "centripetal");
       return { lane: (j * 0.31 + o * 0.21 + 1) % 1, rep: 1, pts: Array.from({ length: 61 }, (_, k) => { const f = k / 60, p = c.getPointAt(f); c.getTangentAt(f, n); const at2 = s => [p.x - n.z * s, p.y, p.z + n.x * s], off = o * (0.12 + f * 0.1); return [at2(off - 0.035), at2(off + 0.035)]; }) }; })), driftM, scene);
-    return { on: false, force: 0, power: 0, way: "heat", u,
+    return { on: false, force: 0, power: 0, way: inward ? "cool" : "heat", u,
       step(dt) {
         this.power += ((this.on ? 1 : 0) - this.power) * Math.min(1, dt * 1.5); if (!this.on && this.power < 0.01) this.power = 0;
         for (const w in sets) for (const m of sets[w]) m.visible = this.power > 0 && w === this.way; drift.visible = this.power > 0;
@@ -264,7 +269,8 @@ function makeScene(canvas, labels, onPick, onView) {
     g.rotation.y = { s: 0, e: Math.PI / 2, n: Math.PI, w: -Math.PI / 2 }[d.face];
     const body = mat(0xc6cbd5, { emissive: color, emissiveIntensity: 0, roughness: 0.55 });          // the cabinet: a faint tint when on
     const hot = mat(0x20262f, { emissive: ELEMENTS.includes(d.id) ? 0xff4a14 : d.id === "pc_closet" ? 0x2f9dff : color, emissiveIntensity: 0, roughness: 0.4 });             // burners, windows, slots: these light up
-    const M = { body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
+    const el = d.id === "stove" ? Object.fromEntries(["small", "large", "small2", "large2", "oven"].map(e => [e, mat(0x20262f, { emissive: 0xff3d0c, emissiveIntensity: 0, roughness: 0.4 })])) : null;
+    const M = { ...el, body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
     const add = (geo, m, x, y, z) => { const p = new THREE.Mesh(geo, M[m]); p.position.set(x, y, z); p.castShadow = p.receiveShadow = true; g.add(p); return p; };
     const [W, H, D] = turned ? [d.size[2], d.size[1], d.size[0]] : d.size;
     // front faces +z, width along x, y up from the base
@@ -280,8 +286,11 @@ function makeScene(canvas, labels, onPick, onView) {
       ring: (rad, tube, m, x, y, z) => add(new THREE.TorusGeometry(rad, tube, 8, 20), m, x, y, z),
     });
     const s = glow(GROUPS[d.group][1], 1); s.position.set(d.at[0], d.at[1] + H, d.at[2]);
-    devs[d.id] = { body, hot, s };
+    devs[d.id] = { body, hot, s, el };
+    if (el) for (const [e, x, z, q] of [["small", -0.23, 0.26, 1], ["large", 0.23, 0.26, 1.35], ["large2", -0.23, -0.12, 1.35], ["small2", 0.23, -0.12, 1], ["oven", 0, 0.62, 1.7]]) { // a small halo per element
+      const h = glow(0xff5a1e, q * 0.75), p = new THREE.Vector3(x * W, e === "oven" ? H * 0.5 : H + 0.06, z * D).applyEuler(g.rotation); h.position.copy(p.add(g.position)); el[e].halo = h; h.material.opacity = 0; }
     if (d.id.endsWith("minisplit")) { devs[d.id].air = air(d.id, g, W, D); airs.push(devs[d.id].air); }
+    if (d.id === "oven_outlet_right") { devs[d.id].draw = air(d.id, g, W, D); airs.push(devs[d.id].draw); }
   }
   renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
 
@@ -299,7 +308,7 @@ function makeScene(canvas, labels, onPick, onView) {
 
   // power -> 0..1, log scale: 5 W is dark, 5 kW is full
   const level = w => Math.max(0, Math.min(1, Math.log10(Math.max(w, 1) / 5) / 3));
-  let W = {}, target = {}, modes = {}, az = innerWidth < 760 ? 0.16 : 0.36, azT = az, az0 = az, mine = 1, mineT = 1, panX = 0, panZ = 0, el = 0, elT = null, wide = 1, zoom = 1, zoomT = 1, room3 = null, H = 1, WW = 1;
+  let W = {}, target = {}, modes = {}, elements = {}, az = innerWidth < 760 ? 0.16 : 0.36, azT = az, az0 = az, mine = 1, mineT = 1, panX = 0, panZ = 0, el = 0, elT = null, wide = 1, zoom = 1, zoomT = 1, room3 = null, H = 1, WW = 1;
   function resize() {
     WW = canvas.clientWidth; H = canvas.clientHeight; if (!WW || !H) return;
     renderer.setSize(WW, H, false); cam.aspect = WW / H;
@@ -339,6 +348,9 @@ function makeScene(canvas, labels, onPick, onView) {
     for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > (d.standby || 4) ? level(w) : 0;
       o.body.emissiveIntensity = k * k * 0.12 + k * (d.group === "cold" ? 0.45 : 0.1); o.hot.emissiveIntensity = k ? 0.8 + k * 1.3 : 0;
       o.s.material.opacity = k && !o.air ? 0.12 + k * 0.4 : 0; o.s.scale.setScalar(0.7 + k * k * 2.6);
+      if (o.el) { o.s.material.opacity = 0; for (const e in o.el) { // "preheat" is the oven at full power
+        const x = e === "oven" ? Math.max(elements.oven || 0, elements.preheat || 0) : elements[e] || 0, on = x > 0 ? 0.35 + 0.65 * Math.min(1, x * 1.6) : 0; o.el[e].emissiveIntensity = on * 1.5; o.el[e].halo.material.opacity = on * 0.6; } }
+      if (o.draw) { const on = w > 60; if (on !== o.draw.on) { o.draw.on = on; if (still) o.draw.power = on ? 1 : 0; } o.draw.force = Math.min(1, w / 220); }
       if (o.air) { const way = modes[d.id], on = w > 60 && (way === "heat" || way === "cool");
         if (on !== o.air.on) { o.air.on = on; if (still) { o.air.power = on ? 1 : 0; } } o.air.force = k; if (on) o.air.way = way; o.air.u.color.value.setHex(way === "cool" ? 0x3aa8ff : 0xff4a14);
         o.hot.emissive.setHex(way === "cool" ? 0x3aa8ff : 0xff4a14); o.body.emissive.copy(o.hot.emissive); if (!on) o.hot.emissiveIntensity = 0; } }
@@ -412,7 +424,7 @@ function makeScene(canvas, labels, onPick, onView) {
     focus(id) { if (id === room3) return; room3 = id; panX = panZ = 0; mineT = 1; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; for (const k in media) media[k].b.hidden = id !== "living"; dirty = true; },
     playing(state) { for (const k in media) { const m = media[k]; m.on = !!state[k]; m.b.innerHTML = m.name + (m.on ? `<b><span>${k === "tv" ? "playing" : "on"}</span></b>` : ""); m.b.classList.toggle("off", !m.on); }
       tvM.emissiveIntensity = media.tv.on ? 1.1 : 0; tvGlow.material.opacity = media.tv.on ? 0.32 : 0; stereoM.emissiveIntensity = media.stereo.on ? 2.6 : 0; stereoGlow.material.opacity = media.stereo.on ? 0.55 : 0; dirty = true; },
-    set(watts, splitModes) { target = { ...watts }; modes = splitModes; dirty = true; },
+    set(watts, splitModes, stove) { target = { ...watts }; modes = splitModes; elements = stove || {}; dirty = true; },
     // day: 0 night .. 1 full day
     daylight(d) { hemi.intensity = 0.8 + d * 1.25; sun.intensity = 0.55 + d * 1.9; sun.color.setHex(0xa9c1ff).lerp(new THREE.Color(0xffe6c4), d); dirty = true; },
   };
