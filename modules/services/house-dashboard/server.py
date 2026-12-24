@@ -65,6 +65,7 @@ def fahrenheit(c: str | float) -> float:
 
 POWER = 'homeassistant_sensor_power_w{entity=~".+_power"}'
 TEMP = 'homeassistant_sensor_temperature_celsius{entity=~".+_thermometer_temperature"}'
+MODE = 'homeassistant_climate_mode{entity="climate.living_room_mini_split"}'
 
 
 def now() -> Json:
@@ -74,6 +75,7 @@ def now() -> Json:
            for r in prom("query", query='homeassistant_sensor_timestamp_seconds{entity=~"sensor.sun_next_(rising|setting)"}')}
     age = prom("query", query='time() - timestamp(homeassistant_sensor_power_w{entity="sensor.house_power"})')
     target = prom("query", query='homeassistant_climate_target_temperature_celsius{entity="climate.living_room_mini_split"}')
+    mode = prom("query", query=f"{MODE} == 1")
     return {
         "t": t,
         "age": float(age[0]["value"][1]) if age else None,
@@ -83,6 +85,7 @@ def now() -> Json:
                      for r in prom("query", query='homeassistant_sensor_humidity_percent{entity=~".+_thermometer_humidity"}')},
         "on": [short(r["metric"], "") for r in states if r["value"][1] == "1"],
         "setpoint": fahrenheit(target[0]["value"][1]) if target else None,
+        "mode": mode[0]["metric"]["mode"] if mode else None,
         "sunrise": sun.get("sun_next_rising"),
         "sunset": sun.get("sun_next_setting"),
     }
@@ -115,6 +118,7 @@ def day() -> Json:
         # keep their true energy instead of being hit or missed.
         "watts": series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1)),
         "temps": series(TEMP, "_thermometer_temperature", fahrenheit),
+        "cooling": next(iter(series(MODE.replace("}", ',mode="cool"}'), "", float).values()), None),
         "today": energy,
     }
 

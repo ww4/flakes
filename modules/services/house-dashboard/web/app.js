@@ -32,6 +32,15 @@ function countTo(w) {
   if (S.at !== null || matchMedia("(prefers-reduced-motion: reduce)").matches) { shown = w; put(w); } else tween = requestAnimationFrame(step);
 }
 
+/* Heating or cooling? The living room unit reports its mode. The master unit
+   reports nothing but watts, so it follows the outdoor temperature. A unit
+   that is defrosting blows no air. */
+function splitModes(m) {
+  const out = m.temps.outdoors, guess = out == null ? "heat" : out < 65 ? "heat" : "cool", cooled = S.day && S.day.cooling;
+  const living = S.at === null ? S.now.mode || guess : cooled ? (cooled[S.at] ? "cool" : "heat") : guess, o = {};
+  for (const [id, way] of [["living_room_minisplit", living], ["master_minisplit", guess]]) o[id] = m.on.includes(BY[id].defrost) ? "defrost" : way;
+  return o;
+}
 function daylight(t) {
   const n = S.now; if (!n || !n.sunrise || !n.sunset) return 0.4;
   // the next rise and set, folded onto any day; good to a minute or two
@@ -57,7 +66,7 @@ function draw() {
 
   const d = daylight(m.t); $("stage").style.setProperty("--sky1", mix([8, 12, 24], [58, 86, 128], d)); $("stage").style.setProperty("--sky2", mix([24, 36, 62], [92, 112, 142], d));
   if (house3d) {
-    house3d.set(w); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
+    house3d.set(w, splitModes(m)); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
     for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
     for (const [id, b] of Object.entries(house3d.tags)) {
       const r = ROOMS[id], x = DEVICES.reduce((s, v) => s + (v.room === id ? w[v.id] || 0 : 0), 0), t = r.temp && m.temps[r.temp];
@@ -82,8 +91,9 @@ function onFor(id, end) {
 function running(m, live) {
   const end = S.at === null ? 288 : S.at, list = DEVICES.filter(d => !S.room || d.room === S.room).sort((a, b) => (m.watts[b.id] || 0) - (m.watts[a.id] || 0));
   const on = list.filter(d => (m.watts[d.id] || 0) >= 5), off = list.filter(d => (m.watts[d.id] || 0) < 5 && d.id !== "unmonitored");
+  const air = splitModes(m);
   $("running").innerHTML = on.map(d => { const ice = d.defrost && m.on.includes(d.defrost);
-    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : onFor(d.id, end)}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
+    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
   $("quiet").textContent = off.length ? "Idle: " + off.map((d, i) => i ? d.name[0].toLowerCase() + d.name.slice(1) : d.name).join(", ") + "." : "";
   $("roomchip").hidden = !S.room; if (S.room) $("roomchip").textContent = ROOMS[S.room].name + " only. Show all";
 }
