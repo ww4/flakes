@@ -53,8 +53,8 @@ function hoodLight() {
 function hoodSays(w) { // fan speeds measured 2026-12-13: low 111 W, medium 150, high 200
   return [w > 60 ? `fan on ${w < 130 ? "low" : w < 175 ? "medium" : "high"}` : "", hoodLight() ? "light on" : ""].filter(Boolean).join(", ");
 }
-const lightsOn = () => (S.at === null ? S.now.lights : S.day.lights && S.day.lights[S.at]) || [];
-const LIGHT_NAMES = { sink: "over the kitchen sink", kitchen: "kitchen ceiling", bathroom: "bathroom", bedroom: "bedroom", fan: "bathroom fan", other: "one more not identified" };
+const lightsOn = () => (S.at === null ? S.now.lights : S.day.lights && S.day.lights[S.at]) || {};
+const LIGHT_NAMES = { sink: "over the kitchen sink", kitchen: "kitchen ceiling", bathroom: "bathroom", bedroom: "bedroom", fan: "bathroom fan" };
 /* Which stove elements are in use, from the server: { small: share of the time on, ... } */
 const stoveAt = () => (S.at === null ? S.now.stove : S.day.stove && S.day.stove[S.at]) || {};
 function stoveSays() {
@@ -125,7 +125,7 @@ function running(m, live) {
   const on = list.filter(d => (m.watts[d.id] || 0) >= 5), off = list.filter(d => (m.watts[d.id] || 0) < 5 && d.id !== "unmonitored");
   const air = splitModes(m);
   $("running").innerHTML = on.map(d => { const ice = d.defrost && m.on.includes(d.defrost);
-    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : d.id === "oven_outlet_right" ? hoodSays(m.watts[d.id]) : d.id === "overhead_lights" ? nameList(lightsOn().map(k => LIGHT_NAMES[k])) : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
+    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : d.id === "oven_outlet_right" ? hoodSays(m.watts[d.id]) : d.id === "overhead_lights" ? nameList(Object.entries(lightsOn()).map(([k, w]) => k === "bathroom" && w < 7 ? "bathroom, dim" : LIGHT_NAMES[k])) : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
   $("quiet").textContent = off.length ? "Idle: " + off.map((d, i) => i ? d.name[0].toLowerCase() + d.name.slice(1) : d.name).join(", ") + "." : "";
   $("roomchip").hidden = !S.room; if (S.room) $("roomchip").textContent = ROOMS[S.room].name + " only. Show all";
 }
