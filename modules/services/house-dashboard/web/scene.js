@@ -20,6 +20,7 @@ const ROOMS = {
   playroom: { name: "Playroom", ft: [20, 1.3, 35.8, 8.8], mute: true },
 };
 for (const r of Object.values(ROOMS)) r.box = [SX(r.ft[0]), SZ(r.ft[3]), SX(r.ft[2]), SZ(r.ft[1])];
+// prop: drawn, but nothing measures it (the kettle lost its clamp to the lights)
 // at: [x ft, height of the base, y ft] of the middle; size: [east-west ft, height, north-south ft]
 // (heights are scene units, a counter is 0.85)
 const DEVICES = [
@@ -29,7 +30,7 @@ const DEVICES = [
   { id: "water_heater", face: "e", name: "Water heater", room: "laundry", group: "water", at: [4.7, 0, 34.2], size: [1.95, 1.4, 1.95] },
   { id: "stove", face: "e", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [1.85, 0, 29.65], size: [2.2, 0.88, 2.5] },
   { id: "microwave", face: "e", below: true, name: "Microwave", room: "kitchen", group: "home", at: [12, 0.85, 31.4], size: [1.5, 0.44, 2.1] },
-  { id: "kettle", face: "n", name: "Kettle", room: "kitchen", group: "home", at: [6, 0.85, 20], size: [1, 0.44, 1] },
+  { id: "kettle", prop: true, face: "n", name: "Kettle", room: "kitchen", group: "home", at: [6, 0.85, 20], size: [1, 0.44, 1] },
   { id: "toaster", below: true, face: "n", name: "Toaster", room: "kitchen", group: "home", at: [7.9, 0.85, 20], size: [1.5, 0.34, 1.1] },
   { id: "dishwasher", face: "e", name: "Dishwasher", room: "kitchen", group: "home", at: [1.75, 0, 22.3], size: [2, 0.82, 2] },
   { id: "island_outlets", face: "e", name: "Island outlets", short: "Island", room: "kitchen", group: "home", at: [6.75, 0, 26.9], size: [2, 0.85, 3.7] },
@@ -46,6 +47,7 @@ const DEVICES = [
   { id: "mudroom_freezer", face: "n", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [29.05, 0, 34.35], size: [6.2, 0.98, 2.6] },
   { id: "pc_closet", face: "s", name: "Network closet", room: "master", group: "rest", at: [26.2, 0.5, 30.75], size: [2.9, 1.15, 2.5] },
   { id: "master_bath_outlets_only", name: "Master and bath outlets", room: "master", group: "rest", at: null },
+  { id: "overhead_lights", name: "Kitchen, master and bath lights", room: null, group: "rest", at: null },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
 ];
 for (const d of DEVICES) if (d.at) { d.at = [SX(d.at[0]), d.at[1], SZ(d.at[2])]; d.size = [d.size[0] / S3, d.size[1], d.size[2] / S3]; }

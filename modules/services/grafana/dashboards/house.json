@@ -172,8 +172,8 @@
               "uid": "PBFA97CFB590B2093"
             },
             "refId": "L15",
-            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.kettle_power\"})",
-            "legendFormat": "Kettle"
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.overhead_lights_power\"})",
+            "legendFormat": "Overhead lights"
           },
           {
             "datasource": {
@@ -452,7 +452,7 @@
             {
               "matcher": {
                 "id": "byName",
-                "options": "Kettle"
+                "options": "Overhead lights"
               },
               "properties": [
                 {

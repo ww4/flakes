@@ -33,7 +33,11 @@
 #                             sensor.camper_*, which also holds the
 #                             heat tape 12-20..12-24), R10 pantry
 #                             counter until 12-14.
-#   A6 R13 kitchen corner     B6 R16 kettle       (240 V)
+#   A6 R13 kitchen corner     B6 R12 overhead lights: kitchen,
+#                             master, bathroom. Moved here 2026-12-24
+#                             14:27, normal arrow (even row). Was R16,
+#                             the kettle (240 V, ~2,930 W, 8 minutes of
+#                             use in 10 days), which is now unclamped.
 #   C1 L4  PC closet          C4 R18 living room mini split (240 V)
 #   C2 L1  master + bath      C5 L6  water heater (240 V)
 #          outlets, mudroom freezer. Moved from L10 (behind-oven left,
@@ -83,7 +87,7 @@ let
     { port = "b3"; id = "stove"; name = "Stove"; breaker = "R5-6"; mult = 2; }
     { port = "b4"; id = "dishwasher"; name = "Dishwasher"; breaker = "R8"; }
     { port = "b5"; id = "garage_heat_tape"; name = "Garage heat tape"; breaker = "R11"; what = "garage circuit; steady ~85 W resistive, taken to be a heat tape"; }
-    { port = "b6"; id = "kettle"; name = "Kettle"; breaker = "R15-16"; mult = 2; }
+    { port = "b6"; id = "overhead_lights"; name = "Kitchen, master and bath lights"; breaker = "R12"; what = "overhead lights and the kitchen ceiling fan"; }
     { port = "c1"; id = "pc_closet"; name = "PC closet"; breaker = "L4"; }
     { port = "c2"; id = "master_bath_outlets"; name = "Mudroom freezer and master/bath outlets"; breaker = "L1"; what = "master wall + bath outlets and the mudroom freezer"; }
     { port = "c3"; id = "island_outlets"; name = "Island outlets"; breaker = "L14"; }
