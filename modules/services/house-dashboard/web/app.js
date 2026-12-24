@@ -41,6 +41,18 @@ function countTo(w) {
   if (S.at !== null || matchMedia("(prefers-reduced-motion: reduce)").matches) { shown = w; put(w); } else tween = requestAnimationFrame(step);
 }
 
+/* The vent hood's light is a steady 5 to 7 W on the hood's outlet (off reads
+   under 3; Chris, 2026-12-24). The fan and the griddle drown it out, so while
+   they run it keeps the state it had just before. */
+function hoodLight() {
+  const read = x => x == null || x >= 30 ? null : x >= 4, a = S.day && S.day.watts.oven_outlet_right, g = S.day && S.day.watts.griddle;
+  if (S.at === null) { const now = S.now.watts.oven_outlet_right, on = read(now); if (on !== null) return on; }
+  for (let i = S.at === null ? 288 : S.at; a && i >= 0; i--) { const on = g && g[i] ? null : read(a[i]); if (on !== null) return on; }
+  return false;
+}
+function hoodSays(w) { // fan speeds measured 2026-12-13: low 111 W, medium 150, high 200
+  return [w > 60 ? `fan on ${w < 130 ? "low" : w < 175 ? "medium" : "high"}` : "", hoodLight() ? "light on" : ""].filter(Boolean).join(", ");
+}
 /* Which stove elements are in use, from the server: { small: share of the time on, ... } */
 const stoveAt = () => (S.at === null ? S.now.stove : S.day.stove && S.day.stove[S.at]) || {};
 function stoveSays() {
@@ -82,7 +94,7 @@ function draw() {
 
   const d = daylight(m.t); $("stage").style.setProperty("--sky1", mix([8, 12, 24], [58, 86, 128], d)); $("stage").style.setProperty("--sky2", mix([24, 36, 62], [92, 112, 142], d));
   if (house3d) {
-    house3d.set(w, splitModes(m), stoveAt());
+    house3d.set(w, splitModes(m), stoveAt()); house3d.hoodLight(hoodLight());
     // the Roku keeps no history, so the TV is only lit in the live view
     house3d.playing({ tv: S.at === null && S.now.tv, stereo: S.at === null ? S.now.on.includes("stereo_on") : S.day.stereo && S.day.stereo[S.at] }); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
     for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = v.id === "griddle" && x < 4 ? "" : `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
@@ -111,7 +123,7 @@ function running(m, live) {
   const on = list.filter(d => (m.watts[d.id] || 0) >= 5), off = list.filter(d => (m.watts[d.id] || 0) < 5 && d.id !== "unmonitored");
   const air = splitModes(m);
   $("running").innerHTML = on.map(d => { const ice = d.defrost && m.on.includes(d.defrost);
-    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
+    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : d.id === "oven_outlet_right" ? hoodSays(m.watts[d.id]) : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
   $("quiet").textContent = off.length ? "Idle: " + off.map((d, i) => i ? d.name[0].toLowerCase() + d.name.slice(1) : d.name).join(", ") + "." : "";
   $("roomchip").hidden = !S.room; if (S.room) $("roomchip").textContent = ROOMS[S.room].name + " only. Show all";
 }

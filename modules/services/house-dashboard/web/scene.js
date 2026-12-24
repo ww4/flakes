@@ -74,7 +74,7 @@ const APPLIANCES = {
   // wall up to the ceiling, on its plywood panel
   oven_outlet_right: ({ W, H, D, box, canopy, disc }) => { box(W * 0.98, H * 1.06, 0.04, "plywood", 0, H * 0.5, -D / 2 + 0.02);
     box(W, 0.07, D, "steel", 0, 0.035, 0); canopy([W, D, 0], [W * 0.29, D * 0.42, -D * 0.29], 0.3, "steel", 0.07); box(W * 0.29, H - 0.37, D * 0.42, "steel", 0, 0.37 + (H - 0.37) / 2, -D * 0.29);
-    for (let i = 0; i < 4; i++) disc(0.018, 0.02, "hot", W * (0.3 + i * 0.045), 0.035, D / 2 + 0.005, true); box(W * 0.8, 0.015, D * 0.75, "hot", 0, -0.005, 0); },
+    for (let i = 0; i < 4; i++) disc(0.018, 0.02, "hot", W * (0.3 + i * 0.045), 0.035, D / 2 + 0.005, true); for (const x of [-0.27, 0.27]) disc(0.075, 0.02, "lamp", x * W, -0.006, D * 0.12); },
   griddle: ({ W, H, D, box }) => { box(W, H * 0.6, D, "dark", 0, H * 0.3, 0); box(W * 0.94, 0.03, D * 0.9, "hot", 0, H * 0.72, 0); for (const x of [-0.5, 0.5]) box(0.05, 0.05, D * 0.5, "dark", x * W, H * 0.6, 0); },
   microwave: ({ W, H, D, box }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 0.62, H * 0.68, 0.02, "hot", -W * 0.14, H / 2, D / 2 + 0.005); box(W * 0.2, H * 0.84, 0.02, "dark", W * 0.35, H / 2, D / 2 + 0.005); box(0.03, H * 0.7, 0.04, "steel", W * 0.205, H / 2, D / 2 + 0.03); },
   toaster: ({ W, H, D, box }) => { box(W, H * 0.9, D, "steel", 0, H * 0.5, 0); box(W * 1.03, H * 0.16, D * 1.04, "dark", 0, H * 0.08, 0); for (const z of [-0.2, 0.2]) box(W * 0.74, 0.03, D * 0.17, "hot", 0, H * 0.96, z * D); box(0.05, 0.05, 0.08, "dark", W * 0.53, H * 0.6, 0); },
@@ -270,7 +270,8 @@ function makeScene(canvas, labels, onPick, onView) {
     const body = mat(0xc6cbd5, { emissive: color, emissiveIntensity: 0, roughness: 0.55 });          // the cabinet: a faint tint when on
     const hot = mat(0x20262f, { emissive: ELEMENTS.includes(d.id) ? 0xff4a14 : d.id === "pc_closet" ? 0x2f9dff : color, emissiveIntensity: 0, roughness: 0.4 });             // burners, windows, slots: these light up
     const el = d.id === "stove" ? Object.fromEntries(["small", "large", "small2", "large2", "oven"].map(e => [e, mat(0x20262f, { emissive: 0xff3d0c, emissiveIntensity: 0, roughness: 0.4 })])) : null;
-    const M = { ...el, body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
+    const lamp = mat(0x8d949e, { emissive: 0xffdfae, emissiveIntensity: 0 }); // the hood's own lights
+    const M = { ...el, lamp, body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
     const add = (geo, m, x, y, z) => { const p = new THREE.Mesh(geo, M[m]); p.position.set(x, y, z); p.castShadow = p.receiveShadow = true; g.add(p); return p; };
     const [W, H, D] = turned ? [d.size[2], d.size[1], d.size[0]] : d.size;
     // front faces +z, width along x, y up from the base
@@ -290,7 +291,14 @@ function makeScene(canvas, labels, onPick, onView) {
     if (el) for (const [e, x, z, q] of [["small", -0.23, 0.26, 1], ["large", 0.23, 0.26, 1.35], ["large2", -0.23, -0.12, 1.35], ["small2", 0.23, -0.12, 1], ["oven", 0, 0.62, 1.7]]) { // a small halo per element
       const h = glow(0xff5a1e, q * 0.75), p = new THREE.Vector3(x * W, e === "oven" ? H * 0.5 : H + 0.06, z * D).applyEuler(g.rotation); h.position.copy(p.add(g.position)); el[e].halo = h; h.material.opacity = 0; }
     if (d.id.endsWith("minisplit")) { devs[d.id].air = air(d.id, g, W, D); airs.push(devs[d.id].air); }
-    if (d.id === "oven_outlet_right") { devs[d.id].draw = air(d.id, g, W, D); airs.push(devs[d.id].draw); }
+    if (d.id === "oven_outlet_right") {
+      // its light: a soft cone down to the cooktop, and real light on what is below
+      const fall = 0.56, beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.52, fall, 32, 1, true), new THREE.ShaderMaterial({ uniforms: { on: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: "varying float h; varying vec3 n, e; void main(){ h = uv.y; vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; e = -p.xyz; gl_Position = projectionMatrix * p; }",
+        fragmentShader: "uniform float on; varying float h; varying vec3 n, e; void main(){ float rim = abs(dot(normalize(n), normalize(e))); gl_FragColor = vec4(1.0, 0.85, 0.6, on * 0.5 * pow(h, 1.2) * pow(rim, 1.5)); }" }));
+      beam.scale.set(W * 0.95, 1, D * 1.05); beam.position.set(0, -fall / 2, D * 0.08); beam.renderOrder = 3; beam.visible = false; g.add(beam);
+      const shine = new THREE.PointLight(0xffd9a3, 0, 2.6, 1.5); shine.position.set(0, -0.08, D * 0.12); g.add(shine);
+      devs[d.id].light = on => { beam.visible = on; beam.material.uniforms.on.value = on ? 1 : 0; lamp.emissiveIntensity = on ? 2.2 : 0; shine.intensity = on ? 1.6 : 0; }; devs[d.id].draw = air(d.id, g, W, D); airs.push(devs[d.id].draw); }
   }
   renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
 
@@ -424,6 +432,7 @@ function makeScene(canvas, labels, onPick, onView) {
     focus(id) { if (id === room3) return; room3 = id; panX = panZ = 0; mineT = 1; aim(); for (const d of DEVICES) if (d.at) names[d.id].hidden = d.room !== id; for (const k in tags) tags[k].hidden = !!id; for (const k in media) media[k].b.hidden = id !== "living"; dirty = true; },
     playing(state) { for (const k in media) { const m = media[k]; m.on = !!state[k]; m.b.innerHTML = m.name + (m.on ? `<b><span>${k === "tv" ? "playing" : "on"}</span></b>` : ""); m.b.classList.toggle("off", !m.on); }
       tvM.emissiveIntensity = media.tv.on ? 1.1 : 0; tvGlow.material.opacity = media.tv.on ? 0.32 : 0; stereoM.emissiveIntensity = media.stereo.on ? 2.6 : 0; stereoGlow.material.opacity = media.stereo.on ? 0.55 : 0; dirty = true; },
+    hoodLight(on) { devs.oven_outlet_right.light(on); dirty = true; },
     set(watts, splitModes, stove) { target = { ...watts }; modes = splitModes; elements = stove || {}; dirty = true; },
     // day: 0 night .. 1 full day
     daylight(d) { hemi.intensity = 0.8 + d * 1.25; sun.intensity = 0.55 + d * 1.9; sun.color.setHex(0xa9c1ff).lerp(new THREE.Color(0xffe6c4), d); dirty = true; },
