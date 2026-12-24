@@ -132,9 +132,11 @@ def stove(start: int, end: int, bucket: int) -> list[dict[str, float]]:
 
 
 # The overhead lights on breaker R12 share one clamp. Chris switched each one
-# off and on by itself on 2026-12-24 while it was read every 5 s. "other" was on
+# off and on by itself on 2026-12-24 while it was read every 5 s, then the
+# bathroom exhaust fan. "other" was on
 # that circuit the same afternoon until 15:14 and has not been identified.
-LIGHTS = {"sink": 21.4, "kitchen": 16.5, "bathroom": 9.0, "bedroom": 18.1, "other": 44.5}
+LIGHTS = {"sink": 21.4, "kitchen": 16.5, "bathroom": 9.0, "bedroom": 18.1, "fan": 23.0, "other": 44.5}
+RARE = 1 << list(LIGHTS).index("other")  # costs more to assume: it equals the fan plus the sink light
 LIGHTS_BASE = 1.2  # left over with all of them accounted for: 0.7 settled, 1.7 just after a switch
 LIGHT_SETS = [(LIGHTS_BASE + sum(LIGHTS[k] for i, k in enumerate(LIGHTS) if n >> i & 1), n) for n in range(2 ** len(LIGHTS))]
 
@@ -146,7 +148,7 @@ def lights(start: int, end: int) -> list[tuple[int, int, tuple[str, ...]]]:
     lights are 1.6 W apart, and a light draws up to 1 W extra for its first
     minute. So this looks for the cheapest story over the whole stretch, where
     it costs something to be off from a level and something to flip a switch
-    (a small Viterbi search over the 32 combinations)."""
+    (a small Viterbi search over the combinations)."""
     found = prom("query_range", query='homeassistant_sensor_power_w{entity="sensor.overhead_lights_power"}', start=start, end=end, step=15)
     if not found:
         return []
@@ -158,12 +160,12 @@ def lights(start: int, end: int) -> list[tuple[int, int, tuple[str, ...]]]:
             r[1], r[2], r[3] = t, r[2] + (w - r[2]) / (r[3] + 1), r[3] + 1
         else:
             runs.append([t, t, w, 1])
-    flip = [[2.0 * (a ^ b).bit_count() for b in range(len(LIGHT_SETS))] for a in range(len(LIGHT_SETS))]
+    flip = [[2.0 * (a ^ b).bit_count() + (4.0 if (a ^ b) & RARE else 0) for b in range(len(LIGHT_SETS))] for a in range(len(LIGHT_SETS))]
     cost, back = [0.0] * len(LIGHT_SETS), []
     for _, _, w, n in runs:
         came = [min(range(len(cost)), key=lambda a: cost[a] + flip[a][b]) for b in range(len(cost))]
         # one reading may have caught a switch halfway, so it counts for little
-        cost = [cost[came[b]] + flip[came[b]][b] + min(((w - total) / 0.7) ** 2, 40) * min(n, 4) / 2 for total, b in LIGHT_SETS]
+        cost = [cost[came[b]] + flip[came[b]][b] + min(((w - total) / 0.7) ** 2, 12 if n == 1 else 40) * min(n, 4) / 2 for total, b in LIGHT_SETS]
         back.append(came)
     state, states = min(range(len(cost)), key=cost.__getitem__), []
     for came in reversed(back):

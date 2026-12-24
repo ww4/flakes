@@ -54,7 +54,7 @@ function hoodSays(w) { // fan speeds measured 2026-12-13: low 111 W, medium 150,
   return [w > 60 ? `fan on ${w < 130 ? "low" : w < 175 ? "medium" : "high"}` : "", hoodLight() ? "light on" : ""].filter(Boolean).join(", ");
 }
 const lightsOn = () => (S.at === null ? S.now.lights : S.day.lights && S.day.lights[S.at]) || [];
-const LIGHT_NAMES = { sink: "over the kitchen sink", kitchen: "kitchen ceiling", bathroom: "bathroom", bedroom: "bedroom", other: "one more not identified" };
+const LIGHT_NAMES = { sink: "over the kitchen sink", kitchen: "kitchen ceiling", bathroom: "bathroom", bedroom: "bedroom", fan: "bathroom fan", other: "one more not identified" };
 /* Which stove elements are in use, from the server: { small: share of the time on, ... } */
 const stoveAt = () => (S.at === null ? S.now.stove : S.day.stove && S.day.stove[S.at]) || {};
 function stoveSays() {
