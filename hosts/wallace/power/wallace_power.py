@@ -155,6 +155,20 @@ def block_inhibitors() -> list[str]:
             if i["mode"].startswith("block") and {"sleep", "idle"} & set(i["what"].split(":"))]
 
 
+def is_human_input(path: str) -> bool:
+    """False for the case's power and sleep buttons.
+
+    The kernel sends an input event from "Power Button" every time the box
+    wakes, whatever woke it (seen 2026-12-25), so counting it would make every
+    wake look like a person.
+    """
+    try:
+        with open(f"/sys/class/input/{os.path.basename(path)}/device/name") as fh:
+            return fh.read().strip() not in ("Power Button", "Sleep Button")
+    except OSError:
+        return True
+
+
 def active(unit: str) -> bool:
     return run("systemctl", "is-active", "--quiet", unit, timeout=10).returncode == 0
 
@@ -195,7 +209,7 @@ class Power:
     def scan_inputs(self) -> None:
         """Pick up devices that appeared since (gamepads, Remote Play's virtual ones)."""
         for path in glob.glob("/dev/input/event*"):
-            if path not in self._fds:
+            if path not in self._fds and is_human_input(path):
                 try:
                     self._fds[path] = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
                 except OSError as exc:

@@ -61,6 +61,11 @@ class Input(unittest.TestCase):
         self.p.on_events(3, ev(1, 125, 0))
         self.assertFalse(self.p.on_events(3, ev(1, 34, 1)))
 
+    def test_power_button_is_not_a_person(self) -> None:
+        for name, human in (("Power Button\n", False), ("Logitech K400 Plus\n", True)):
+            with mock.patch("builtins.open", mock.mock_open(read_data=name)):
+                self.assertEqual(wp.is_human_input("/dev/input/event4"), human)
+
     def test_only_real_events_count_as_input(self) -> None:
         self.p.on_events(3, ev(0, 0, 0))
         self.assertEqual(self.p.last_input, 0.0)
