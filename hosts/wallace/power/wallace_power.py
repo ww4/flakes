@@ -166,7 +166,7 @@ class Power:
     # ── input ────────────────────────────────────────────────────────────────
 
     def scan_inputs(self) -> None:
-        """Pick up devices that appeared since (gamepads, Moonlight's virtual ones)."""
+        """Pick up devices that appeared since (gamepads, Remote Play's virtual ones)."""
         for path in glob.glob("/dev/input/event*"):
             if path not in self._fds:
                 try:
