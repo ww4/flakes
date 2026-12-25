@@ -34,6 +34,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 log = logging.getLogger("wallace-power")
 
 SAMPLE_S = 30.0
+# Typing counts as use only while it is happening; the idle countdown starts
+# from the last sample that saw it.
+FRESH_S = 2 * SAMPLE_S
 # Idle here is ~0.1 % of the 24 threads (measured 2026-12-25, Steam open), so
 # 3 % is about three quarters of one core: any real job, never background noise.
 CPU_BUSY = 0.03
@@ -63,7 +66,7 @@ class Sample:
     terminal_age_s: float = 1e9
 
 
-def reasons(s: Sample, window_s: float) -> list[str]:
+def reasons(s: Sample) -> list[str]:
     """Why the box is in use right now; empty = it is not."""
     out: list[str] = []
     for name in ("cpu", "net_bps", "game", "jobs", "inhibitors"):
@@ -77,9 +80,9 @@ def reasons(s: Sample, window_s: float) -> list[str]:
         out.append("game running")
     out += s.jobs or []
     out += [f"inhibitor: {i}" for i in s.inhibitors or []]
-    if s.input_age_s < window_s:
+    if s.input_age_s < FRESH_S:
         out.append("keyboard or mouse")
-    if s.terminal_age_s < window_s:
+    if s.terminal_age_s < FRESH_S:
         out.append("terminal in use")
     return out
 
@@ -325,7 +328,7 @@ class Power:
         self.note_wake()
         self.scan_inputs()
         self.sample = self.take_sample()
-        self.why = reasons(self.sample, self.window_s)
+        self.why = reasons(self.sample)
         now = time.monotonic()
         if now < self.awake_until:
             self.why.append(f"held awake {(self.awake_until - now) / 60:.0f} min more")

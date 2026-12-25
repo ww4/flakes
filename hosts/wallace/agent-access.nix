@@ -100,8 +100,8 @@ in
         # `start`/`restart` on the EXACT display-manager unit. No `stop`, for
         # the same reason the podman rule above is restart-only: a restart
         # cannot leave something down, and `reboot` below is the backstop.
-        { command = "${sw}/systemctl start display-manager.service";   options = nopw; }
-        { command = "${sw}/systemctl restart display-manager.service"; options = nopw; }
+        { command = "${sw}/systemctl start greetd.service";   options = nopw; }
+        { command = "${sw}/systemctl restart greetd.service"; options = nopw; }
 
         # Exact targets, never `isolate *`. graphical.target REQUIRES
         # multi-user.target, so isolating up from multi-user starts the display
