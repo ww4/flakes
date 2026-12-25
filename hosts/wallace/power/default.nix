@@ -11,8 +11,10 @@
 #   the box    any key on its keyboard, or gromit: a Nix build, a photo to
 #              analyse, a chat (modules/services/wallace-wake.nix over there)
 #
-# HOW IT STOPS. After 30 minutes with no input, game, build, copy, download,
-# real CPU use or house radio, Steam closes and the box suspends. A RUNNING GAME
+# HOW IT STOPS. Woken by gromit for a job, it suspends 3 minutes after the job
+# ends (Chris, 2026-12-25: "if we woke it up to do a particular job we should
+# just put it back to sleep afterwards"). After a person (keyboard, Steam, chat,
+# terminal, house radio) it waits 30 minutes, and Steam closes. A RUNNING GAME
 # keeps it awake however long it sits, so a paused game is never lost.
 # wallace_power.py holds the rules; anything it cannot read counts as "in use".
 #
@@ -71,6 +73,9 @@ in
     path = [ pkgs.systemd ];
     environment = {
       POWER_IDLE_MIN = "30";
+      # Long enough to bridge back-to-back builds and photo uploads, and for
+      # comin to see a new commit. Waking again only costs ~13 s.
+      POWER_JOB_GRACE_MIN = "3";
       POWER_PORT = toString port;
       POWER_NIC = "enp42s0";
       POWER_ALLOW = gromitTailnet;
