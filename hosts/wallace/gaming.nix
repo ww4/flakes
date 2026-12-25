@@ -137,6 +137,9 @@
   # install correctly and never start. Equally, `gamescopeSession` only
   # PROVIDES a session entry (`steam.desktop`); something has to launch it.
   #
+  # Since 2026-12-25 this does not start at boot: ./power starts it when called
+  # for and stops it when idle.
+  #
   # greetd autologins `chris` straight into `steam-gamescope` on the attached
   # panel. That gives one session serving both uses: Big Picture on the 4K
   # screen if Chris sits at the box, and a compositor for Sunshine to capture

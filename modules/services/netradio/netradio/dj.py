@@ -24,10 +24,12 @@ import logging
 import os
 import random
 import re
+import socket
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import deque
 from dataclasses import dataclass
@@ -274,6 +276,11 @@ class Kokoro:
                                          headers={"Content-Type": "application/json"})
             t0 = time.monotonic()
             try:
+                # wallace sleeps when idle, and a sleeping host does not refuse
+                # a connection, it just never answers. Find that out in 2 s
+                # rather than waiting the full render timeout before falling back.
+                at = urllib.parse.urlsplit(url)
+                socket.create_connection((at.hostname, at.port or 80), timeout=2).close()
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     data = r.read()
                 log.debug("kokoro %s rendered %d bytes in %.1fs", url, len(data), time.monotonic() - t0)

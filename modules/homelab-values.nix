@@ -249,7 +249,8 @@
     mediaLocation = "/mnt/fusion/immich";
     # ML offloaded to wallace (Ryzen 9 5900X) over the tailnet; version kept
     # in lockstep via hosts/wallace/immich-ml.nix (pkgs.immich.version).
-    mlUrl = "http://100.66.171.120:3003";
+    # Through wallace-wake's gate, which wakes wallace for a real request.
+    mlUrl = "http://127.0.0.1:3013";
   };
   homelab.metube = {
     downloadDir = "/mnt/fusion/youtube/metube";

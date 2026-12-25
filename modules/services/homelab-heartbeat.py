@@ -20,6 +20,7 @@ Config via environment:
     WATCH_PEER       peer's name, used to label the observation (wallace|gromit)
     WATCH_PEER_ADDR  peer address to probe
     WATCH_PEER_PORT  peer TCP port to probe (default 22)
+    WATCH_SLEEPING   set when this is the last beat before a planned suspend
 """
 
 from __future__ import annotations
@@ -121,6 +122,9 @@ def main() -> int:
     payload: dict[str, object] = {"ts": time.time(), "nonce": uuid.uuid4().hex}
     if peer:
         payload[f"sees_{peer}"] = peer_is_reachable(peer_addr, peer_port)
+    if os.environ.get("WATCH_SLEEPING"):
+        # Sent on the way into suspend: the silence that follows is planned.
+        payload["sleeping"] = True
 
     body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
     sig = base64.b64encode(hmac.new(key, body, hashlib.sha256).digest()).decode()
