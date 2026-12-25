@@ -152,7 +152,10 @@ BASE = 1.0  # left over with all of them accounted for: 0.5 settled, 1.7 just af
 NAMES = list(LOADS)
 KITCHEN, MASTER = (1 << NAMES.index(n) for n in ("kitchen", "bedroom"))
 DIM = 1 << NAMES.index("tub dimmed")
-FLIP = [{"tub dimmed": 5.0, "fan": 2.3}.get(n, 2.0) for n in NAMES]  # the sink light is likelier than the fan
+# What a switch costs. Chris: rather one light than several at once, and rather a
+# dim bathroom and bedroom and a bright kitchen.
+FLIP = [{"tub dimmed": 5.0, "sink": 2.0, "kitchen": 2.0, "night": 2.0, "fan": 2.3}.get(n, 2.5) for n in NAMES]
+AT_ONCE = 1.5  # on top, for each switch after the first in the same moment
 STATES = [n for n in range(2 ** len(NAMES)) if not (n & DIM and n >> NAMES.index("tub") & 1)]
 TOTALS = {n: tuple(sum(LOADS[k][x] for i, k in enumerate(NAMES) if n >> i & 1) for x in (0, 1)) for n in STATES}
 
@@ -263,13 +266,13 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
     for a, z, w, readings in runs:
         qs = [q for t, (seen, q) in var.items() if a <= t <= z and abs(seen - w) < 1]
         came = {n: n for n in STATES}
-        for i, price in enumerate(FLIP):  # one switch at a time covers every set of flips
+        for i, price in enumerate(p + AT_ONCE for p in FLIP):  # one switch at a time covers every set of flips
             bit = 1 << i
             better = {n: n ^ bit for n in STATES if n ^ bit in cost and cost[n ^ bit] + price < cost[n]}
             cost, came = ({n: cost[better[n]] + price if n in better else cost[n] for n in STATES},
                           {n: came[better.get(n, n)] for n in STATES})
         q = sum(qs) / len(qs) if qs else None
-        cost = {n: cost[n] + fit(n, w, q, readings) for n in STATES}
+        cost = {n: cost[n] - AT_ONCE * (came[n] != n) + fit(n, w, q, readings) for n in STATES}
         back.append(came)
     n, states = min(cost, key=cost.__getitem__), []
     for came in reversed(back):
