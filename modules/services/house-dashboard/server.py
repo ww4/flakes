@@ -135,12 +135,14 @@ def stove(start: int, end: int, bucket: int) -> list[dict[str, float]]:
 
 # What shares the clamp on breaker R12: watts and reactive power (var). Chris
 # switched each one off and on by itself on 2026-12-24 while it was read every
-# 5 s. The bathroom lights have a power factor near 1; the kitchen's and the
-# bedroom's do not, which tells rooms apart when watts alone can't (sink light
-# 21.4 W, three bathroom lights 21.7 W). The split of var between the two kitchen
-# lights is a guess; together they measured 12.
+# 5 s. The kitchen and master ceiling lights are the same four-bulb fixture, so
+# neither number tells them apart: 1.6 W is less than a dim bathroom light adds.
+# Chris's rule decides: when in doubt it is the kitchen, which is on most of the
+# time; the master's is rarely used. So the master's on with the kitchen's off is
+# priced as unlikely, and by itself it can be shown as the kitchen's. On top of
+# the kitchen's it is still clear.
 LOADS: dict[str, tuple[float, float]] = {
-    "sink": (21.4, 6.5), "kitchen": (16.5, 5.5), "bedroom": (18.1, 8.0), "fan": (22.9, 5.7),
+    "sink": (21.4, 2.1), "kitchen": (16.5, 10.0), "bedroom": (18.1, 8.0), "fan": (22.9, 5.7),
     # bathroom: over the tub (on a dimmer), two lights in the fan, three bulbs over the sink
     "tub": (9.0, 0.5), "toilet": (11.3, 0.0), "vanity": (8.2, 0.0), "night": (2.2, 0.0),
     "tub dimmed": (4.5, 0.5),  # stands for anything from 1.5 to 7.5 W
@@ -148,8 +150,12 @@ LOADS: dict[str, tuple[float, float]] = {
 BATHROOM = ("tub", "toilet", "vanity", "night", "tub dimmed")
 BASE = 1.0  # left over with all of them accounted for: 0.5 settled, 1.7 just after a switch
 NAMES = list(LOADS)
+KITCHEN, MASTER = (1 << NAMES.index(n) for n in ("kitchen", "bedroom"))
 DIM = 1 << NAMES.index("tub dimmed")
-FLIP = [{"tub dimmed": 5.0, "fan": 2.3}.get(n, 2.0) for n in NAMES]  # the sink light is likelier than the fan
+# What a switch costs. Chris: rather one light than several at once, and rather a
+# dim bathroom and bedroom and a bright kitchen.
+FLIP = [{"tub dimmed": 5.0, "sink": 2.0, "kitchen": 2.0, "night": 2.0, "fan": 2.3}.get(n, 2.5) for n in NAMES]
+AT_ONCE = 1.5  # on top, for each switch after the first in the same moment
 STATES = [n for n in range(2 ** len(NAMES)) if not (n & DIM and n >> NAMES.index("tub") & 1)]
 TOTALS = {n: tuple(sum(LOADS[k][x] for i, k in enumerate(NAMES) if n >> i & 1) for x in (0, 1)) for n in STATES}
 
@@ -228,6 +234,11 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
     runs = stretches("sensor.overhead_lights_power", start, end)
     if not runs:
         return []
+    for before, r, after in zip(runs, runs[1:], runs[2:]):
+        # One reading on the way from one level to the next may have caught a
+        # switch halfway, so it says little (22:04 on 2026-12-24: 20, 30.6, 43 W).
+        if r[3] == 1 and min(before[2], after[2]) + 1 < r[2] < max(before[2], after[2]) - 1:
+            r[3] = 0.3
 
     # Reactive power is only stored once a minute, so short stretches have none.
     raw: dict[int, dict[str, float]] = {}
@@ -240,23 +251,28 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
 
     def fit(n: int, w: float, q: float | None, readings: float) -> float:
         want, want_q = TOTALS[n]
-        off = max(0.0, abs(w - BASE - want) - (3.0 if n & DIM else 0.5))
+        off = w - BASE - want
+        # A light draws up to 2 W extra for its first minutes, so a bit too much
+        # is easier to believe than too little.
+        off = max(0.0, abs(off) - (3.0 if n & DIM else 0.5)) / (2 if off > 0 and readings < 80 else 1)
         # one reading may have caught a switch halfway, so it counts for little
-        c = min((off / 0.7) ** 2, 16 if readings == 1 else 40) * min(readings, 4) / 2
-        return c + (0.0 if q is None else min(((q - want_q) / 1.5) ** 2, 20))
+        c = min((off / 0.7) ** 2, 16 if readings <= 1 else 40) * min(readings, 4) / 2
+        c += 4.0 if n & MASTER and not n & KITCHEN else 0.0
+        return c + (0.0 if q is None else min(((q - want_q) / 2.5) ** 2, 10))
 
-    # start from dark, so the first level gets the simplest explanation
-    cost, back = {n: sum(p for i, p in enumerate(FLIP) if n >> i & 1) for n in STATES}, []
+    # Start from the simplest explanation of the first level. The kitchen's
+    # ceiling light is on most of the time, so that one comes free.
+    cost, back = {n: 1.0 * (not n & KITCHEN) + sum(p for i, p in enumerate(FLIP) if n >> i & 1 and 1 << i != KITCHEN) for n in STATES}, []
     for a, z, w, readings in runs:
         qs = [q for t, (seen, q) in var.items() if a <= t <= z and abs(seen - w) < 1]
         came = {n: n for n in STATES}
-        for i, price in enumerate(FLIP):  # one switch at a time covers every set of flips
+        for i, price in enumerate(p + AT_ONCE for p in FLIP):  # one switch at a time covers every set of flips
             bit = 1 << i
             better = {n: n ^ bit for n in STATES if n ^ bit in cost and cost[n ^ bit] + price < cost[n]}
             cost, came = ({n: cost[better[n]] + price if n in better else cost[n] for n in STATES},
                           {n: came[better.get(n, n)] for n in STATES})
         q = sum(qs) / len(qs) if qs else None
-        cost = {n: cost[n] + fit(n, w, q, readings) for n in STATES}
+        cost = {n: cost[n] - AT_ONCE * (came[n] != n) + fit(n, w, q, readings) for n in STATES}
         back.append(came)
     n, states = min(cost, key=cost.__getitem__), []
     for came in reversed(back):
