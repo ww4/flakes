@@ -53,7 +53,7 @@ const DEVICES = [
 // The tree stands by the living room's west window, from late November to early
 // January. No clamp of its own: the server spots its 220 W on the mains.
 const TREE_UP = (m => m === 11 || m === 0 && new Date().getDate() <= 10 || m === 10 && new Date().getDate() >= 25)(new Date().getMonth());
-if (TREE_UP) DEVICES.splice(3, 0, { id: "christmas_tree", face: "e", name: "Christmas tree", short: "Tree", room: "living", group: "rest", at: [3.4, 0, 12.2], size: [3.4, 1.95, 3.4] });
+if (TREE_UP) DEVICES.splice(3, 0, { id: "christmas_tree", face: "e", name: "Christmas tree", short: "Tree", room: "living", group: "rest", at: [3.4, 0, 12.2], size: [3.4, 2.1, 3.4] });
 for (const d of DEVICES) if (d.at) { d.at = [SX(d.at[0]), d.at[1], SZ(d.at[2])]; d.size = [d.size[0] / S3, d.size[1], d.size[2] / S3]; }
 const GROUPS = {
   rest: ["Always on and other", "#56647a"], cold: ["Fridges and freezers", "#8a7be0"], heat: ["Heating", "#d97036"],
@@ -104,7 +104,8 @@ const APPLIANCES = {
     for (const x of [-0.3, 0.3]) box(0.02, 0.24, 0.02, "dark", x * W, H * 0.96 + 0.12, -D * 0.12); box(W * 0.7, 0.05, D * 0.16, "dark", 0, H * 0.97, -D * 0.12); }, // router with antennas
   kitchen_fridge_unit: fridge, dining_fridge: fridge, laundry_freezer: chest, dining_freezer: chest, mudroom_freezer: chest,
   living_room_minisplit: split, master_minisplit: split,
-  christmas_tree: ({ W, H, cone, disc }) => { disc(0.2, 0.05, "wood", 0, 0.025, 0); disc(0.05, 0.25, "wood", 0, 0.15, 0); for (const [r1, r2, y] of [[0.3, 0.55, 0.42], [0.2, 0.46, 0.78], [0.1, 0.35, 1.13], [0.01, 0.23, 1.47]]) cone(r1, r2, 0.44, "fir", 0, y, 0, 18); },
+  christmas_tree: ({ W, H, cone, disc }) => { disc(0.2, 0.05, "wood", 0, 0.025, 0); disc(0.05, 0.25, "wood", 0, 0.15, 0); for (const [r1, r2, y] of [[0.34, 0.58, 0.42], [0.25, 0.49, 0.74], [0.16, 0.38, 1.06], [0.08, 0.27, 1.36], [0.02, 0.17, 1.62]]) cone(r1, r2, 0.42, "fir", 0, y, 0, 18);
+    cone(0.03, 0.12, 0.1, "straw", 0, 1.86, 0); cone(0.03, 0.055, 0.17, "robe", 0, 1.97, 0); disc(0.035, 0.05, "face", 0, 2.08, 0); cone(0.012, 0.037, 0.04, "robe", 0, 2.12, 0); }, // the caroler on top
 };
 
 function makeScene(canvas, labels, onPick, onView) {
@@ -182,7 +183,7 @@ function makeScene(canvas, labels, onPick, onView) {
   block(1, 24.4, 2.4, 26.9, 0.03, white, 0.84); block(1.15, 24.6, 2.25, 25.55, 0.012, mat(0xaab3c0), 0.866); block(1.15, 25.75, 2.25, 26.7, 0.012, mat(0xaab3c0), 0.866); block(0.9, 25.55, 1.1, 25.75, 0.3, black, 0.85); // double sink, faucet
   // living room, north wall: TV with the stereo shelf above, west of the kitchen opening
   // The TV leans back and the shelf is shallower than life, so both read from above.
-  const tvM = mat(0x1b2330, { roughness: 0.2, metalness: 0.2, emissive: 0x6fb4ff, emissiveIntensity: 0 }), stereoM = mat(0x2c333d, { emissive: 0xffa23a, emissiveIntensity: 0 });
+  const tvM = mat(0x1b2330, { roughness: 0.75, emissive: 0x6fb4ff, emissiveIntensity: 0 }), stereoM = mat(0x2c333d, { emissive: 0xffa23a, emissiveIntensity: 0 });
   block(4.2, 18.75, 10, 19.15, 1.0, wallM);
   const tv = new THREE.Group(); tv.position.set(SX(7.2), 0.3, SZ(17.75)); tv.rotation.x = -0.5; scene.add(tv);
   for (const [w, h, d, m, z] of [[1.22, 0.7, 0.05, black, 0], [1.14, 0.62, 0.02, tvM, 0.025]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); p.position.set(0, 0.35, z); p.castShadow = true; tv.add(p); }
@@ -277,7 +278,7 @@ function makeScene(canvas, labels, onPick, onView) {
     const hot = mat(0x20262f, { emissive: ELEMENTS.includes(d.id) ? 0xff4a14 : d.id === "pc_closet" ? 0x2f9dff : color, emissiveIntensity: 0, roughness: 0.4 });             // burners, windows, slots: these light up
     const el = d.id === "stove" ? Object.fromEntries(["small", "large", "small2", "large2", "oven"].map(e => [e, mat(0x20262f, { emissive: 0xff3d0c, emissiveIntensity: 0, roughness: 0.4 })])) : null;
     const lamp = mat(0x8d949e, { emissive: 0xffdfae, emissiveIntensity: 0 }); // the hood's own lights
-    const M = { ...el, fir: mat(0x1f4a32), lamp, body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
+    const M = { ...el, fir: mat(0x1f4a32), straw: mat(0xb8954a), robe: mat(0xb3202c), face: mat(0xe2b594), lamp, body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
     const add = (geo, m, x, y, z) => { const p = new THREE.Mesh(geo, M[m]); p.position.set(x, y, z); p.castShadow = p.receiveShadow = true; g.add(p); return p; };
     const [W, H, D] = turned ? [d.size[2], d.size[1], d.size[0]] : d.size;
     // front faces +z, width along x, y up from the base
@@ -297,14 +298,25 @@ function makeScene(canvas, labels, onPick, onView) {
     if (el) for (const [e, x, z, q] of [["small", -0.23, 0.26, 1], ["large", 0.23, 0.26, 1.35], ["large2", -0.23, -0.12, 1.35], ["small2", 0.23, -0.12, 1], ["oven", 0, 0.62, 1.7]]) { // a small halo per element
       const h = glow(0xff5a1e, q * 0.75), p = new THREE.Vector3(x * W, e === "oven" ? H * 0.5 : H + 0.06, z * D).applyEuler(g.rotation); h.position.copy(p.add(g.position)); el[e].halo = h; h.material.opacity = 0; }
     if (d.id.endsWith("minisplit")) { devs[d.id].air = air(d.id, g, W, D); airs.push(devs[d.id].air); }
-    if (d.id === "christmas_tree") { // strings of warm white, wound up the tree, and a star
-      const n = 90, pos = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) { const f = i / n, y = 0.28 + f * 1.36, a = i * 2.4, rad = (1 - f) * 0.54 + 0.05; pos.set([Math.cos(a) * rad, y, Math.sin(a) * rad], i * 3); }
-      const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      const bulbs = new THREE.Points(geo, new THREE.PointsMaterial({ map: glowTex, color: 0xffc46b, size: 0.25, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })); g.add(bulbs);
-      const star = glow(0xffe08a, 0.55); star.position.set(d.at[0], 1.75, d.at[2]); star.material.opacity = 0;
-      const warm = new THREE.PointLight(0xffb45e, 0, 3.6, 1.4); warm.position.set(0, 0.9, 0.55); g.add(warm);
-      devs[d.id].lit = on => { bulbs.material.opacity = on ? 1 : 0; star.material.opacity = on ? 0.9 : 0; warm.intensity = on ? 2.4 : 0; };
+    if (d.id === "christmas_tree") {
+      // From Chris's photo (2026-12-24): white lights deep in the branches, small
+      // colored ones out at the tips, glowing poinsettias over the upper half.
+      const outer = y => Math.max(0.05, 0.6 * (1 - (y - 0.2) / 1.62)); // the tree's radius at a height
+      const string = (n, y0, y1, depth, size, map, colors, o) => {
+        const pos = [], col = [], c = new THREE.Color();
+        for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * Math.pow((i + 0.5) / n, 1.25), a = i * 2.39996 + n, q = outer(y) * depth; pos.push(Math.cos(a) * q, y, Math.sin(a) * q); c.setHex(colors[(i * 7) % colors.length]); col.push(c.r, c.g, c.b); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+        const p = new THREE.Points(geo, new THREE.PointsMaterial({ map, size, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, ...o })); p.renderOrder = 2; g.add(p); return p.material;
+      };
+      const fl = document.createElement("canvas"); fl.width = fl.height = 64; const fx = fl.getContext("2d"); fx.translate(32, 32);
+      for (let ring = 0; ring < 2; ring++) for (let i = 0; i < 6; i++) { fx.save(); fx.rotate((i + ring / 2) * Math.PI / 3); fx.fillStyle = ring ? "#fff" : "#c8c8c8"; fx.beginPath(); fx.ellipse(0, ring ? -11 : -17, ring ? 5 : 7, ring ? 10 : 14, 0, 0, 7); fx.fill(); fx.restore(); }
+      const add2 = { blending: THREE.AdditiveBlending };
+      const white = string(110, 0.26, 1.7, 1.0, 0.3, glowTex, [0xffd796, 0xffe3b4], { ...add2, depthTest: false });
+      const tips = string(56, 0.24, 1.25, 1.13, 0.34, glowTex, [0xff2a2a, 0x28ff5a, 0x3a7bff, 0xffa21f, 0xff3fb0], add2);
+      const flowers = string(19, 0.85, 1.66, 1.24, 0.21, new THREE.CanvasTexture(fl), [0xffffff], {});
+      const halo = string(19, 0.85, 1.66, 1.24, 0.4, glowTex, [0xff2350], add2);
+      const warm = new THREE.PointLight(0xffb45e, 0, 3.6, 1.4); warm.position.set(0, 0.8, 0.8); g.add(warm);
+      devs[d.id].lit = on => { white.opacity = on ? 0.75 : 0; tips.opacity = on ? 1 : 0; halo.opacity = on ? 0.8 : 0; flowers.color.setHex(on ? 0xff3358 : 0x8c1c2c); warm.intensity = on ? 2.4 : 0; };
     }
     if (d.id === "oven_outlet_right") {
       // its light: a soft cone down to the cooktop, and real light on what is below
