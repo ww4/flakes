@@ -340,10 +340,13 @@ def steady_by_step(start: int, end: int, step: int, key: str) -> list[float]:
     out = [0.0] * ((end - start) // step + 1)
     if key == "tree" and not tree_season():
         return out
-    for a, z, on in steady(*STEADY[key], start, end):
+    runs = steady(*STEADY[key], start, end)
+    for a, z, on in runs:
         if on:
             for i in range(max(0, (a - start) // step), min(len(out) - 1, (z - start) // step) + 1):
                 out[i] += max(0, min(z + 15, start + (i + 1) * step) - max(a, start + i * step)) / step
+    if runs:  # the last step has only just begun: what is on now, not a sliver of it
+        out[-1] = 1.0 if runs[-1][2] else 0.0
     return [min(1.0, x) for x in out]
 
 
@@ -406,6 +409,14 @@ def day() -> Json:
     since = max(60, int(time.time() - midnight.timestamp()))
     energy = {short(r["metric"], "_energy"): round(float(r["value"][1]), 3)
               for r in prom("query", query=f'increase(homeassistant_sensor_energy_kwh{{entity=~".+_energy"}}[{since}s])')}
+    watts = series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1))
+    for name, row in watts.items():
+        # A clamp on backwards reads negative, and its energy counter runs down,
+        # which increase() takes for resets (4,583 kWh of hot water on
+        # 2026-12-24). Right the sign and add the energy up from the watts.
+        if name in energy and any(v is not None and v < -20 for v in row):
+            row[:] = [None if v is None else abs(v) for v in row]
+            energy[name] = round(sum(v or 0 for i, v in enumerate(row) if start + i * STEP > midnight.timestamp()) * STEP / 3.6e6, 3)
     lit, sconces, tree = lights_by_step(start, end, STEP), steady_by_step(start, end, STEP, "sconces"), steady_by_step(start, end, STEP, "tree")
     for i, share in enumerate(sconces):
         if share > 0.5:
@@ -418,7 +429,7 @@ def day() -> Json:
         "rate": RATE,
         # The mean of each 5-minute bucket, so short loads (kettle, toaster)
         # keep their true energy instead of being hit or missed.
-        "watts": {**series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1)),
+        "watts": {**watts,
                   "christmas_tree": [round(x * TREE_WATTS, 1) for x in tree]},
         "temps": series(TEMP, "_thermometer_temperature", fahrenheit),
         "stove": stove(start, end, STEP),

@@ -159,7 +159,10 @@ let
   # A port's reading as a Jinja list: [ {channel, power, ...} ] or [].
   chan = port: "((state_attr('${raw}', 'electricity') or []) | selectattr('channel', 'eq', ${toString (channel port)}) | list)";
   # Watts for a port (mW -> W), and whether the port has a reading.
-  watts = port: "(${chan port}[0].power / 1000)";
+  # abs: nothing here feeds power back, so a minus sign only means the clamp is on
+  # backwards. The water heater's was from 12-24, 2-5 PM, and its 4.6 kW was then
+  # counted twice in "unmonitored". refoss_power_watts keeps the sign.
+  watts = port: "((${chan port}[0].power / 1000) | abs)";
   hasPort = port: "(${chan port} | count > 0)";
 
   # default_entity_id: without it HA derives the ID from the NAME, so
