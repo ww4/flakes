@@ -197,7 +197,8 @@ def can_lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
 
     runs = stretches("sensor.north_lights_power", start, end)
     moves = {b: [(a, move(a, b)) for a in CAN_STATES] for b in CAN_STATES} if runs else {}
-    cost, back = {s: move((0, 0.0), s) for s in CAN_STATES}, []
+    # At the start of the stretch the laundry room is likelier on than off.
+    cost, back = {s: min(move((0, 0.0), s) + 1.0, move((1, 0.0), s)) for s in CAN_STATES}, []
     for _, _, w, readings in runs:
         came = {b: min(moves[b], key=lambda x: cost[x[0]] + x[1]) for b in CAN_STATES}
         cost = {b: cost[a] + c + fit(b, w, readings) for b, (a, c) in came.items()}
