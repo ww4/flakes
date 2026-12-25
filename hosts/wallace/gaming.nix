@@ -96,24 +96,16 @@
     pulse.enable = true;
   };
 
-  # Sunshine: the host half of Moonlight. capSysAdmin is required for Wayland
-  # capture (and only for Wayland — it would be wrong to carry it on Xorg).
-  services.sunshine = {
-    enable = true;
-    autoStart = true;
-    capSysAdmin = true;
-    # NOT openFirewall: that opens every interface including the LAN. Scoped
-    # to tailscale0 below instead, matching immich-ml.nix and llm.nix on this
-    # host and the house rule that the tailnet is the perimeter.
-    openFirewall = false;
-  };
-
-  # Sunshine's ports, tailnet only. 47984 HTTPS · 47989 HTTP · 47990 web UI
-  # · 48010 RTSP; UDP 47998/47999/48000/48002 video, control, audio, mic.
-  networking.firewall.interfaces."tailscale0" = {
-    allowedTCPPorts = [ 47984 47989 47990 48010 ];
-    allowedUDPPorts = [ 47998 47999 48000 48002 48010 ];
-  };
+  # Streaming to another device is Steam's own Remote Play (the Steam Link app).
+  # Sunshine was here for Moonlight until 2026-12-25; it never once started, and
+  # Chris uses Steam's. Ports are Valve's list, as in nixpkgs'
+  # `programs.steam.remotePlay.openFirewall`, but on the house LAN and the
+  # tailnet by name rather than on every interface.
+  networking.firewall.interfaces = lib.genAttrs [ "enp42s0" "tailscale0" ] (_: {
+    allowedTCPPorts = [ 27036 27037 ];
+    allowedUDPPorts = [ 10400 10401 27036 ];
+    allowedUDPPortRanges = [ { from = 27031; to = 27035; } ];
+  });
 
   # The games library: sdb1, a 466 GB Samsung 860 that has been sitting
   # unmounted and unreferenced by this flake.
@@ -131,23 +123,15 @@
   };
 
   # ── the session ────────────────────────────────────────────────────────
-  # Without this nothing above actually runs. `services.sunshine` installs a
-  # systemd **user** unit, and a user unit needs a logged-in graphical
-  # session — wallace has had no display manager at all, so Sunshine would
-  # install correctly and never start. Equally, `gamescopeSession` only
-  # PROVIDES a session entry (`steam.desktop`); something has to launch it.
+  # `gamescopeSession` only PROVIDES a session entry; something has to launch it.
+  #
+  # Since 2026-12-25 this does not start at boot: ./power starts it when called
+  # for and stops it when idle.
   #
   # greetd autologins `chris` straight into `steam-gamescope` on the attached
   # panel. That gives one session serving both uses: Big Picture on the 4K
-  # screen if Chris sits at the box, and a compositor for Sunshine to capture
-  # when he streams.
-  #
-  # ⚠️ THIS IS THE PART I COULD NOT TEST. There is a known nixpkgs issue
-  # (#419121) that the Steam gamescope session does not invoke
-  # `graphical-session.target`, which is exactly what Sunshine's user unit
-  # keys off — so Sunshine may need a nudge or a `wantedBy` override on first
-  # boot. Failure is contained: sshd and every offload service are SYSTEM
-  # units and are unaffected if this session never comes up.
+  # screen if Chris sits at the box, and the picture Remote Play sends when he
+  # streams.
   services.greetd = {
     enable = true;
     settings = {

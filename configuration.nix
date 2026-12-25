@@ -79,6 +79,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/gyb.nix
     hm.immich                               # media dir + wallace ML offload in homelab-values
     ./modules/services/open-webui-proxy.nix  # TLS front door for wallace's Open WebUI (local-LLM chat)
+    ./modules/services/wallace-wake          # wake wallace for builds, photo ML, chat and Steam
     ./modules/services/open-notebook.nix     # NotebookLM-alt: chat + podcasts over source docs (surrealdb+app+kokoro)
     ./modules/services/vscode-server.nix
     hm.acme                                 # shared ACME DNS-01 defaults (email + token in homelab-values)
