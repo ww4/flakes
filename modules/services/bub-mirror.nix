@@ -41,6 +41,13 @@ let
     text = builtins.readFile ./bub-link-pass.sh;
   };
 
+  # Preflight: is Rick's pool actually there? See bub-source-check.sh.
+  bubSourceCheck = pkgs.writeShellApplication {
+    name = "bub-source-check";
+    runtimeInputs = with pkgs; [ openssh coreutils ];
+    text = builtins.readFile ./bub-source-check.sh;
+  };
+
   bubMirror = pkgs.writeShellApplication {
     name = "bub-mirror";
     runtimeInputs = with pkgs; [
@@ -51,6 +58,7 @@ let
       gnugrep
       gromit-notify
       bubLinkPass
+      bubSourceCheck
     ];
     excludeShellChecks = [ "SC2001" ];
     text = ''
@@ -117,6 +125,22 @@ let
         fi
       done
 
+      # Source preflight: an empty source otherwise looks like a clean sync.
+      # Low priority because this runs at 06:00, inside quiet hours; the failed
+      # unit is what the sentinel's backup check picks up.
+      src_rc=0
+      src_msg=$(bub-source-check "$BUB_USER" "$BUB_HOST" "$BUB_PORT" "$SRC_PATH" "$SSH_KEY") || src_rc=$?
+      echo "source check: $src_msg"
+      if [ "$src_rc" -ne 0 ]; then
+        if [ "$src_rc" -eq 3 ]; then
+          title="bub-mirror ABORTED: source folder empty"
+        else
+          title="bub-mirror ABORTED: cannot reach bub"
+        fi
+        notify "$title" "$src_msg. No files were changed." low warning
+        exit 1
+      fi
+
       mkdir -p "$DST"
 
       ts=$(date +%Y-%m-%d_%H%M%S)
@@ -171,8 +195,9 @@ let
 in
 {
   # bubMirror is the scheduled job; bubLinkPass is also exposed for manual ops
-  # (e.g. `sudo DRYRUN=1 bub-link-pass "TV Shows/Some Show"` to preview dedup).
-  environment.systemPackages = [ bubMirror bubLinkPass ];
+  # (e.g. `sudo DRYRUN=1 bub-link-pass "TV Shows/Some Show"` to preview dedup), as is the
+  # read-only bubSourceCheck.
+  environment.systemPackages = [ bubMirror bubLinkPass bubSourceCheck ];
 
   systemd.tmpfiles.rules = [
     "d /var/lib/bub-mirror      0755 root root - -"
