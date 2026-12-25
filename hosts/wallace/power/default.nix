@@ -94,6 +94,10 @@ in
   # gaming.nix's session is unchanged; it just no longer starts with the boot.
   systemd.services.greetd = {
     wantedBy = lib.mkForce [ ];
+    # The alias has to go too. systemd's own graphical.target wants
+    # `display-manager.service`, so with it Steam still started at boot and
+    # again on every deploy (seen 2026-12-25 14:32).
+    aliases = lib.mkForce [ ];
     # greetd runs `initial_session` (straight into Steam) only when this marker
     # is absent, and leaves it behind until reboot. Without this line, only the
     # first start after each boot would reach Steam and every later one would
