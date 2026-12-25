@@ -3,11 +3,13 @@
   /api/now    the latest watts, temperatures and states
   /api/day    the last 24 h in 5-minute steps, plus energy since midnight
   /api/month  daily utility kWh from owen-usage, this year and last
+  /api/lights which lights are on, for Home Assistant (default.nix)
 
 Everything comes from Prometheus (Home Assistant's exporter, scraped every
 15 s) and owen-usage's JSON, both on loopback. No Home Assistant token, and
 nothing here can control a device. No timers: Prometheus is only queried when
-somebody has the page open, and answers are cached between viewers.
+somebody has the page open, or Home Assistant asks for the lights, and answers
+are cached between viewers.
 """
 from __future__ import annotations
 
@@ -284,13 +286,33 @@ def lights_by_step(start: int, end: int, step: int) -> list[dict[str, float]]:
     return out
 
 
-def lights_now(t: int) -> dict[str, float]:
-    out: dict[str, float] = {}
-    for circuit in (lights, can_lights):
-        seen = circuit(t - 14400, t)
-        if seen and t - seen[-1][1] < 120:
-            out.update(seen[-1][2])
-    return out
+def lights_now(t: int, circuit: Callable[[int, int], list[tuple[int, int, dict[str, float]]]]) -> dict[str, float] | None:
+    """What is on right now, or None without a reading in the last two minutes."""
+    seen = circuit(t - 14400, t)
+    return seen[-1][2] if seen and t - seen[-1][1] < 120 else None
+
+
+def hood_light(t: int) -> bool | None:
+    """The vent hood's own light: a steady 5 to 7 W on the hood's outlet, under
+    3 W when off. The fan and the griddle hide it, so then the reading from just
+    before counts. (app.js has the same rule for the replay.)"""
+    runs = stretches("sensor.oven_outlet_right_power", t - 14400, t)
+    if not runs or t - runs[-1][1] >= 120:
+        return None
+    quiet = [w for _, _, w, _ in runs if w < 30]
+    return quiet[-1] >= 4 if quiet else None
+
+
+def light_states() -> Json:
+    """True, False, or None when it can't be told (Home Assistant shows that as
+    unavailable, so a dead clamp never reads as "all lights off")."""
+    t = int(time.time())
+    over, cans = lights_now(t, lights), lights_now(t, can_lights)
+    return {
+        **{k: None if over is None else k in over for k in ("sink", "kitchen", "bedroom", "bathroom", "fan")},
+        **{k: None if cans is None else k in cans for k in ("laundry", "dining", "mudroom")},
+        "hood": hood_light(t),
+    }
 
 
 def now() -> Json:
@@ -311,7 +333,7 @@ def now() -> Json:
         "on": [short(r["metric"], "") for r in states if r["value"][1] == "1"],
         # The last two minutes: an element between its on cycles is still in use.
         "stove": stove(int(t) - 120, int(t), 121)[0],
-        "lights": lights_now(int(t)),
+        "lights": {**(lights_now(int(t), lights) or {}), **(lights_now(int(t), can_lights) or {})},
         "tv": tv_playing(),
         "setpoint": fahrenheit(target[0]["value"][1]) if target else None,
         "mode": mode[0]["metric"]["mode"] if mode else None,
@@ -398,7 +420,7 @@ class Cache:
             return self.body
 
 
-FEEDS = {"/api/now": Cache(now, 5), "/api/day": Cache(day, 60), "/api/month": Cache(month, 900)}
+FEEDS = {"/api/now": Cache(now, 5), "/api/day": Cache(day, 60), "/api/month": Cache(month, 900), "/api/lights": Cache(light_states, 10)}
 
 
 class Handler(BaseHTTPRequestHandler):

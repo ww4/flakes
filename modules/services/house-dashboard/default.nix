@@ -11,7 +11,8 @@
 #   - Data comes from Prometheus (HA's exporter), owen-usage and roku-api (is
 #     the TV playing), all on loopback. It holds no Home Assistant token and cannot control anything.
 #   - No timers, no state, no writes. The page asks every 10 s only while it
-#     is on screen, so an unattended tab costs nothing overnight, and
+#     is on screen, so an unattended tab costs nothing overnight. Home
+#     Assistant asks for the lights every 30 s (below). And
 #     Prometheus lives on the NVMe, so it never wakes a pool drive.
 #
 # Exposure: the shared house vhost (tailnet + LAN through the global nginx
@@ -67,6 +68,34 @@ in
       IPAddressAllow = "localhost";
     };
   };
+
+  # Which lights are on, back into Home Assistant as read-only sensors (Chris,
+  # 2026-12-24): history, and something for automations to go on. They come from
+  # two clamps' watts (LOADS and CANS in server.py), so nothing here can switch a
+  # light. Every 30 s, about 0.1 s of work each.
+  services.home-assistant.extraComponents = [ "rest" ];
+  services.home-assistant.config.rest = [{
+    resource = "http://127.0.0.1:${toString port}/api/lights";
+    scan_interval = 30;
+    timeout = 15;
+    binary_sensor = map (l: {
+      name = l.name;
+      unique_id = "seen_light_${l.key}";
+      device_class = l.class or "light";
+      value_template = "{{ value_json.${l.key} }}";
+      availability = "{{ value_json is defined and value_json.${l.key} is not none }}";
+    }) [
+      { key = "sink"; name = "Kitchen sink light"; }
+      { key = "kitchen"; name = "Kitchen ceiling light"; }
+      { key = "bedroom"; name = "Master bedroom light"; }
+      { key = "bathroom"; name = "Bathroom lights"; }
+      { key = "fan"; name = "Bathroom fan"; class = "running"; }
+      { key = "laundry"; name = "Laundry room lights"; }
+      { key = "dining"; name = "Dining room lights"; }
+      { key = "mudroom"; name = "Mudroom lights"; }
+      { key = "hood"; name = "Vent hood light"; }
+    ];
+  }];
 
   services.nginx.virtualHosts.${host} = import ../../lib/proxy-vhost.nix { inherit port; };
 }
