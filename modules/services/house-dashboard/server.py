@@ -152,6 +152,65 @@ STATES = [n for n in range(2 ** len(NAMES)) if not (n & DIM and n >> NAMES.index
 TOTALS = {n: tuple(sum(LOADS[k][x] for i, k in enumerate(NAMES) if n >> i & 1) for x in (0, 1)) for n in STATES}
 
 
+def stretches(entity: str, start: int, end: int) -> list[list[float]]:
+    """The 15 s readings as [from, to, mean watts, readings], split where they step."""
+    found = prom("query_range", query=f'homeassistant_sensor_power_w{{entity="{entity}"}}', start=start, end=end, step=15)
+    runs: list[list[float]] = []
+    for ts, v in found[0]["values"] if found else []:
+        t, w = int(ts), float(v)
+        if runs and abs(w - runs[-1][2]) < 0.8 and t - runs[-1][1] <= 60:
+            r = runs[-1]
+            r[1], r[2], r[3] = t, r[2] + (w - r[2]) / (r[3] + 1), r[3] + 1
+        else:
+            runs.append([t, t, w, 1])
+    return runs
+
+
+# The other lighting circuit, L5: seven identical LED cans on clamp B5, switched
+# one group at a time by Chris on 2026-12-24. Two in the laundry room (24.9 W),
+# three in the dining room on a dimmer (38.4 W, about 15 as usually set, 7.6 at
+# the lowest), two in the mudroom (25.9 W). The two pairs can't be told apart, so
+# Chris's rule decides: one pair is the laundry room, which is on nearly all
+# day, and a second pair on top of it is the mudroom.
+CANS = {"laundry": 24.9, "mudroom": 25.9, "dining": 38.4}
+DIMMER = [0.0] + [6.4 + 1.6 * i for i in range(20)] + [CANS["dining"]]
+CAN_STATES = [(pairs, d) for pairs in (0, 1, 2) for d in DIMMER]
+
+
+def can_lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
+    """(from, to, {room: watts}), oldest first. Like lights(): the cheapest
+    story over the stretch, because a dimmer can also land on a pair's 25 W."""
+    def move(a: tuple[int, float], b: tuple[int, float]) -> float:
+        c = 3.0 * abs(a[0] - b[0])
+        if a[1] != b[1]:
+            c += 2.5 + (2.0 if 22 < b[1] < 29 or 22 < abs(a[1] - b[1]) < 29 else 0.0)
+        return c
+
+    def fit(s: tuple[int, float], w: float, readings: float) -> float:
+        want = (0, CANS["laundry"], CANS["laundry"] + CANS["mudroom"])[s[0]] + s[1]
+        off = max(0.0, abs(w - want) - 0.8) / 0.7
+        return min(off ** 2, 16 if readings == 1 else 60) * min(readings, 4) / 2
+
+    runs = stretches("sensor.north_lights_power", start, end)
+    moves = {b: [(a, move(a, b)) for a in CAN_STATES] for b in CAN_STATES} if runs else {}
+    cost, back = {s: move((0, 0.0), s) for s in CAN_STATES}, []
+    for _, _, w, readings in runs:
+        came = {b: min(moves[b], key=lambda x: cost[x[0]] + x[1]) for b in CAN_STATES}
+        cost = {b: cost[a] + c + fit(b, w, readings) for b, (a, c) in came.items()}
+        back.append(came)
+    s, states = min(cost, key=cost.__getitem__), []
+    for came in reversed(back):
+        states.append(s)
+        s = came[s][0]
+    out = []
+    for (a, z, w, _), (pairs, d) in zip(runs, reversed(states)):
+        on = {room: CANS[room] for room in ("laundry", "mudroom")[:pairs]}
+        if d:
+            on["dining"] = round(max(3.0, min(CANS["dining"], w - sum(on.values()))), 1)
+        out.append((int(a), int(z), on))
+    return out
+
+
 def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
     """(from, to, {what is on: watts}), oldest first; the bathroom's lights are
     added up as "bathroom", because some of them are under 1 W apart.
@@ -161,17 +220,9 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
     minute. So this looks for the cheapest story over the whole stretch, where
     it costs something to be off from a level and something to flip a switch
     (a Viterbi search over every combination)."""
-    found = prom("query_range", query='homeassistant_sensor_power_w{entity="sensor.overhead_lights_power"}', start=start, end=end, step=15)
-    if not found:
+    runs = stretches("sensor.overhead_lights_power", start, end)
+    if not runs:
         return []
-    runs: list[list[float]] = []  # [from, to, mean watts, readings]
-    for ts, v in found[0]["values"]:
-        t, w = int(ts), float(v)
-        if runs and abs(w - runs[-1][2]) < 0.8 and t - runs[-1][1] <= 60:
-            r = runs[-1]
-            r[1], r[2], r[3] = t, r[2] + (w - r[2]) / (r[3] + 1), r[3] + 1
-        else:
-            runs.append([t, t, w, 1])
 
     # Reactive power is only stored once a minute, so short stretches have none.
     raw: dict[int, dict[str, float]] = {}
@@ -219,11 +270,27 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
 
 def lights_by_step(start: int, end: int, step: int) -> list[dict[str, float]]:
     """What was on at each step of the day (what held longest in it)."""
-    held: list[list[tuple[int, dict[str, float]]]] = [[] for _ in range((end - start) // step + 1)]
-    for a, z, on in lights(start, end):
-        for i in range(max(0, (a - start) // step), min(len(held) - 1, (z - start) // step) + 1):
-            held[i].append((min(z + 15, start + (i + 1) * step) - max(a, start + i * step), on))
-    return [max(h, key=lambda x: x[0])[1] if h else {} for h in held]
+    out: list[dict[str, float]] = [{} for _ in range((end - start) // step + 1)]
+    for circuit in (lights, can_lights):
+        held = [0] * len(out)
+        best: list[dict[str, float]] = [{} for _ in out]
+        for a, z, on in circuit(start, end):
+            for i in range(max(0, (a - start) // step), min(len(out) - 1, (z - start) // step) + 1):
+                for_s = min(z + 15, start + (i + 1) * step) - max(a, start + i * step)
+                if for_s > held[i]:
+                    held[i], best[i] = for_s, on
+        for i, on in enumerate(best):
+            out[i].update(on)
+    return out
+
+
+def lights_now(t: int) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for circuit in (lights, can_lights):
+        seen = circuit(t - 14400, t)
+        if seen and t - seen[-1][1] < 120:
+            out.update(seen[-1][2])
+    return out
 
 
 def now() -> Json:
@@ -244,7 +311,7 @@ def now() -> Json:
         "on": [short(r["metric"], "") for r in states if r["value"][1] == "1"],
         # The last two minutes: an element between its on cycles is still in use.
         "stove": stove(int(t) - 120, int(t), 121)[0],
-        "lights": lit[-1][2] if (lit := lights(int(t) - 14400, int(t))) and t - lit[-1][1] < 120 else {},
+        "lights": lights_now(int(t)),
         "tv": tv_playing(),
         "setpoint": fahrenheit(target[0]["value"][1]) if target else None,
         "mode": mode[0]["metric"]["mode"] if mode else None,

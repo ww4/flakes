@@ -315,7 +315,8 @@ function makeScene(canvas, labels, onPick, onView) {
   // Ceiling lights that can be told apart on the lighting clamp: a real light
   // for the room, a bright bulb, and a lift to the floor it stands over.
   const lamps = {};
-  for (const [id, room, x, y, reach, strength, size] of [["sink", "kitchen", 3, 25.6, 3, 2.6, 0.8], ["kitchen", "kitchen", 10.5, 25.4, 5, 5, 1.1], ["bathroom", "bathroom", 21.8, 24.6, 2.9, 2.9, 0.8], ["bedroom", "master", 30, 24.6, 4.6, 5, 1.1]]) {
+  for (const [id, room, x, y, reach, strength, size] of [["sink", "kitchen", 3, 25.6, 3, 2.6, 0.8], ["kitchen", "kitchen", 10.5, 25.4, 5, 5, 1.1], ["bathroom", "bathroom", 21.8, 24.6, 2.9, 2.9, 0.8], ["bedroom", "master", 30, 24.6, 4.6, 5, 1.1],
+    ["laundry", "laundry", 6.2, 37, 3.4, 3.6, 0.9], ["dining", "dining", 16.6, 37, 4, 4.6, 1.1], ["mudroom", "mudroom", 29, 37.2, 4.4, 4.4, 0.9]]) {
     const l = new THREE.PointLight(0xffd9a8, 0, reach, 1.3); l.position.set(SX(x), 1.75, SZ(y)); scene.add(l);
     const bulb = glow(0xffdfb4, size); bulb.position.copy(l.position); bulb.material.opacity = 0;
     lamps[id] = { l, bulb, strength, floor: lit[room].mesh.material };
@@ -442,7 +443,7 @@ function makeScene(canvas, labels, onPick, onView) {
     playing(state) { for (const k in media) { const m = media[k]; m.on = !!state[k]; m.b.innerHTML = m.name + (m.on ? `<b><span>${k === "tv" ? "playing" : "on"}</span></b>` : ""); m.b.classList.toggle("off", !m.on); }
       tvM.emissiveIntensity = media.tv.on ? 1.1 : 0; tvGlow.material.opacity = media.tv.on ? 0.32 : 0; stereoM.emissiveIntensity = media.stereo.on ? 2.6 : 0; stereoGlow.material.opacity = media.stereo.on ? 0.55 : 0; dirty = true; },
     lights(on) {
-      const lift = new Map(); for (const k in lamps) { const p = lamps[k], is = !on[k] ? 0 : k === "bathroom" ? Math.min(1.4, 0.12 + on[k] / 16) : 1; // the bathroom has four lights, one on a dimmer
+      const lift = new Map(); for (const k in lamps) { const p = lamps[k], is = !on[k] ? 0 : k === "bathroom" ? Math.min(1.4, 0.12 + on[k] / 16) : k === "dining" ? 0.1 + 0.95 * on[k] / 38.4 : 1; // both have a dimmer
         p.l.intensity = is * p.strength; p.bulb.material.opacity = Math.min(0.85, is * 0.75); lift.set(p.floor, (lift.get(p.floor) || 0) + is * 0.09); }
       for (const [m, x] of lift) { m.emissive.setHex(0xffb870); m.emissiveIntensity = x; } dirty = true; },
     hoodLight(on) { devs.oven_outlet_right.light(on); dirty = true; },
