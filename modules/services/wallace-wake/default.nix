@@ -1,6 +1,6 @@
 # Wake wallace when something here needs it.
 #
-# wallace suspends after 30 idle minutes (hosts/wallace/power). Its callers on
+# wallace suspends 30 minutes after a person, 3 after a job (hosts/wallace/power). Its callers on
 # gromit keep working because each one now goes through something that sends the
 # magic packet and waits, about 13 s (measured 2026-12-25):
 #
@@ -71,7 +71,7 @@ in
       WAKE_BROADCAST = "192.168.1.255";
       WAKE_POWER_PORT = "8791";            # hosts/wallace/power
       WAKE_CONTROL_PORT = toString controlPort;
-      WAKE_GATES = "${toString gates.immich}:3003:ping,${toString gates.chat}:3000";
+      WAKE_GATES = "${toString gates.immich}:3003:ping,${toString gates.chat}:3000:person";
     };
     serviceConfig = {
       ExecStart = "${python} -u ${daemon}/wallace_wake.py";

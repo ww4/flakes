@@ -14,12 +14,17 @@ Immich asks GET /ping every 30 s to decide whether its ML server is healthy.
 Waking wallace for that would mean it never slept, so a gate marked `ping`
 answers it here.
 
+wallace goes back to sleep minutes after a job but waits half an hour for a
+person, and only this side knows which one a wake was for. So after waking it for
+a job this tells it so, and a gate marked `person` (the chat) tells it a person
+is there. Losing that message only means it stays up longer.
+
 After a failed wake (powered off, or running Windows) callers are refused
 straight away for COOLDOWN_S unless wallace answers by itself, so a build or a
 photo job is not held up for a minute each time.
 
 Config via environment: WAKE_HOST, WAKE_MAC, WAKE_BROADCAST, WAKE_POWER_PORT,
-WAKE_CONTROL_PORT, WAKE_GATES ("listen:target[:ping],...").
+WAKE_CONTROL_PORT, WAKE_GATES ("listen:target[:ping|:person],...").
 """
 
 from __future__ import annotations
@@ -50,11 +55,13 @@ def magic_packet(mac: str) -> bytes:
 
 
 class Waker:
-    def __init__(self, host: str, mac: str, broadcast: str) -> None:
+    def __init__(self, host: str, mac: str, broadcast: str, power_port: int) -> None:
         self.host = host
         self.packet = magic_packet(mac)
         self.broadcast = broadcast
+        self.power_port = power_port
         self.failed_at: float | None = None
+        self._notices: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
 
     async def connect(self, port: int, timeout: float = PROBE_TIMEOUT_S
@@ -77,7 +84,23 @@ class Waker:
     def cooling(self) -> bool:
         return self.failed_at is not None and time.monotonic() - self.failed_at < COOLDOWN_S
 
-    async def wake(self, why: str) -> bool:
+    def tell(self, path: str) -> None:
+        """Tell wallace's power daemon something, without holding up the caller."""
+        async def go() -> None:
+            for _ in range(10):  # it may still be coming up
+                try:
+                    if await power_call(self, path):
+                        return
+                except (OSError, asyncio.TimeoutError):
+                    pass
+                await asyncio.sleep(1)
+            log.warning("could not tell wallace %s", path)
+
+        task = asyncio.create_task(go())
+        self._notices.add(task)
+        task.add_done_callback(self._notices.discard)
+
+    async def wake(self, why: str, person: bool = False) -> bool:
         if await self.awake():
             self.failed_at = None
             return True
@@ -94,6 +117,8 @@ class Waker:
                 if await self.awake():
                     log.info("awake after %.0f s", time.monotonic() - start)
                     self.failed_at = None
+                    if not person:
+                        self.tell("/woken-for-job")
                     return True
                 await asyncio.sleep(1)
             log.warning("no answer in %.0f s; not trying again for %.0f s",
@@ -101,10 +126,10 @@ class Waker:
             self.failed_at = time.monotonic()
             return False
 
-    async def reach(self, port: int, why: str
+    async def reach(self, port: int, why: str, person: bool = False
                     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter] | None:
         """A connection to a service on wallace, waking it if need be."""
-        if not await self.wake(why):
+        if not await self.wake(why, person):
             return None
         deadline = time.monotonic() + SERVICE_TIMEOUT_S
         while True:
@@ -166,22 +191,24 @@ async def close(w: asyncio.StreamWriter) -> None:
         pass
 
 
-def gate(waker: Waker, target: int, answer_ping: bool):  # type: ignore[no-untyped-def]
+def gate(waker: Waker, target: int, kind: str):  # type: ignore[no-untyped-def]
     async def serve(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         try:
             head = await read_head(r)
             if not head:
                 return
             line = head.split(b"\r\n", 1)[0].decode("latin-1")
-            if answer_ping and line.startswith("GET /ping "):
+            if kind == "ping" and line.startswith("GET /ping "):
                 w.write(UNAVAILABLE if waker.cooling() else response(200, "OK", "pong"))
                 await w.drain()
                 return
-            up = await waker.reach(target, f"port {target}: {line.split('?')[0]}")
+            up = await waker.reach(target, f"port {target}: {line.split('?')[0]}", kind == "person")
             if up is None:
                 w.write(UNAVAILABLE)
                 await w.drain()
                 return
+            if kind == "person":
+                waker.tell("/person")
             try:
                 up[1].write(head)
                 await up[1].drain()
@@ -195,9 +222,9 @@ def gate(waker: Waker, target: int, answer_ping: bool):  # type: ignore[no-untyp
     return serve
 
 
-async def power_call(waker: Waker, port: int, path: str) -> bool:
+async def power_call(waker: Waker, path: str) -> bool:
     """POST to wallace's own power daemon."""
-    conn = await waker.connect(port, 5)
+    conn = await waker.connect(waker.power_port, 5)
     try:
         conn[1].write((f"POST {path} HTTP/1.1\r\nHost: wallace\r\nX-Homelab: 1\r\n"
                        "Content-Length: 0\r\nConnection: close\r\n\r\n").encode())
@@ -208,7 +235,7 @@ async def power_call(waker: Waker, port: int, path: str) -> bool:
         await close(conn[1])
 
 
-async def route(waker: Waker, power_port: int, method: str, path: str) -> tuple[int, dict[str, object]]:
+async def route(waker: Waker, method: str, path: str) -> tuple[int, dict[str, object]]:
     if (method, path) == ("GET", "/status"):
         return 200, {"awake": await waker.awake()}
     if (method, path) == ("POST", "/wake"):
@@ -217,28 +244,28 @@ async def route(waker: Waker, power_port: int, method: str, path: str) -> tuple[
     if (method, path) == ("POST", "/steam/on"):
         # A person pressed a button: try even if a recent wake failed.
         waker.failed_at = None
-        conn = await waker.reach(power_port, "Steam")
+        conn = await waker.reach(waker.power_port, "Steam", person=True)
         if conn is None:
             return 503, {"error": "wallace is not answering"}
         await close(conn[1])
-        done = await power_call(waker, power_port, path)
+        done = await power_call(waker, path)
         return (200 if done else 502), {"steam": "on", "ok": done}
     if (method, path) == ("POST", "/steam/off"):
         if not await waker.awake():
             return 200, {"steam": "off", "ok": True}
-        done = await power_call(waker, power_port, path)
+        done = await power_call(waker, path)
         return (200 if done else 502), {"steam": "off", "ok": done}
     return 404, {"error": "no such path"}
 
 
-def control(waker: Waker, power_port: int):  # type: ignore[no-untyped-def]
+def control(waker: Waker):  # type: ignore[no-untyped-def]
     async def serve(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         try:
             parts = (await read_head(r)).split(b"\r\n", 1)[0].decode("latin-1").split()
             if len(parts) != 3:
                 return
             try:
-                code, body = await route(waker, power_port, parts[0], parts[1])
+                code, body = await route(waker, parts[0], parts[1])
             except (OSError, asyncio.TimeoutError) as exc:
                 log.warning("%s %s failed: %r", parts[0], parts[1], exc)
                 code, body = 502, {"error": "wallace stopped answering"}
@@ -251,24 +278,25 @@ def control(waker: Waker, power_port: int):  # type: ignore[no-untyped-def]
     return serve
 
 
-def parse_gates(spec: str) -> list[tuple[int, int, bool]]:
+def parse_gates(spec: str) -> list[tuple[int, int, str]]:
     out = []
     for item in filter(None, spec.split(",")):
         listen, target, *flags = item.split(":")
-        if flags not in ([], ["ping"]):
+        if flags not in ([], ["ping"], ["person"]):
             raise ValueError(f"bad gate: {item}")
-        out.append((int(listen), int(target), bool(flags)))
+        out.append((int(listen), int(target), "".join(flags)))
     return out
 
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     env = os.environ
-    waker = Waker(env["WAKE_HOST"], env["WAKE_MAC"], env["WAKE_BROADCAST"])
-    servers = [await asyncio.start_server(control(waker, int(env["WAKE_POWER_PORT"])),
+    waker = Waker(env["WAKE_HOST"], env["WAKE_MAC"], env["WAKE_BROADCAST"],
+                  int(env["WAKE_POWER_PORT"]))
+    servers = [await asyncio.start_server(control(waker),
                                           "127.0.0.1", int(env["WAKE_CONTROL_PORT"]))]
-    for listen, target, ping in parse_gates(env["WAKE_GATES"]):
-        servers.append(await asyncio.start_server(gate(waker, target, ping), "127.0.0.1", listen))
+    for listen, target, kind in parse_gates(env["WAKE_GATES"]):
+        servers.append(await asyncio.start_server(gate(waker, target, kind), "127.0.0.1", listen))
     log.info("ready")
     await asyncio.gather(*(s.serve_forever() for s in servers))
 

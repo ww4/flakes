@@ -10,19 +10,24 @@ def ev(etype: int, code: int, value: int) -> bytes:
     return wp.EVENT.pack(0, 0, etype, code, value)
 
 
-class Reasons(unittest.TestCase):
+class Signals(unittest.TestCase):
     def test_quiet_box_is_not_in_use(self) -> None:
-        self.assertEqual(wp.reasons(wp.Sample(cpu=0.002, net_bps=24_000)), [])
+        s = wp.Sample(cpu=0.002, net_bps=24_000)
+        self.assertEqual((wp.people(s), wp.work(s)), ([], []))
 
-    def test_each_kind_of_use_counts(self) -> None:
-        for s in (wp.Sample(cpu=0.05), wp.Sample(net_bps=2e6), wp.Sample(game=True),
-                  wp.Sample(jobs=["nix build"]), wp.Sample(inhibitors=["x"]),
+    def test_people(self) -> None:
+        for s in (wp.Sample(game=True), wp.Sample(radio=True),
                   wp.Sample(input_age_s=5), wp.Sample(terminal_age_s=5)):
-            self.assertEqual(len(wp.reasons(s)), 1, s)
+            self.assertEqual((len(wp.people(s)), wp.work(s)), (1, []), s)
 
-    def test_unreadable_means_in_use(self) -> None:
+    def test_work(self) -> None:
+        for s in (wp.Sample(cpu=0.05), wp.Sample(net_bps=2e6),
+                  wp.Sample(jobs=["nix build"]), wp.Sample(inhibitors=["x"])):
+            self.assertEqual((wp.people(s), len(wp.work(s))), ([], 1), s)
+
+    def test_unreadable_counts_as_work(self) -> None:
         for name in ("cpu", "net_bps", "game", "jobs", "inhibitors"):
-            self.assertTrue(wp.reasons(wp.Sample(**{name: None})), name)
+            self.assertTrue(wp.work(wp.Sample(**{name: None})), name)
 
 
 class Steam(unittest.TestCase):
@@ -41,12 +46,12 @@ class Jobs(unittest.TestCase):
     def test_find_jobs(self) -> None:
         self.assertEqual(wp.find_jobs([("nix-daemon", "nix-daemon --stdio ")]), ["nix build"])
         self.assertEqual(wp.find_jobs([("nix-daemon", "nix-daemon --daemon ")]), [])
-        self.assertEqual(wp.find_jobs([("ffmpeg", "ffmpeg -i u -f pulse House radio (all)")]), ["house radio"])
+        self.assertTrue(wp.is_radio("ffmpeg", "ffmpeg -i u -f pulse House radio (all)"))
 
 
 class Input(unittest.TestCase):
     def setUp(self) -> None:
-        self.p = wp.Power(30, "lo")
+        self.p = wp.Power(30, 3, "lo")
         self.p.last_input = 0.0
 
     def test_super_g(self) -> None:
@@ -64,45 +69,83 @@ class Input(unittest.TestCase):
 
 
 class Loop(unittest.TestCase):
-    """step() with the machine stubbed out."""
+    """step() against a pretend clock and machine. Times are minutes."""
 
-    def run_step(self, sample: wp.Sample, idle_for: float, awake: float = 0) -> tuple[list[str], list[bool]]:
-        p = wp.Power(30, "lo")
-        slept: list[str] = []
-        steam: list[bool] = []
-        p.scan_inputs = lambda: None  # type: ignore[method-assign]
-        p.take_sample = lambda: sample  # type: ignore[method-assign]
-        p.tend_steam = lambda: None  # type: ignore[method-assign]
-        p.suspend = lambda: bool(slept.append("zz")) or True  # type: ignore[method-assign]
-        p.last_use -= idle_for
-        if awake:
-            p.awake_until = wp.time.monotonic() + awake
-        p.step()
-        return slept, steam
+    def setUp(self) -> None:
+        self.now, self.asleep = 1e6, 0.0
+        self.sample = lambda minute: wp.Sample()
+        self.slept_at: list[float] = []
+        for name, fake in (("time.monotonic", lambda: self.now), ("suspended_s", lambda: self.asleep)):
+            patch = mock.patch.object(wp.time if "." in name else wp, name.split(".")[-1], fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.p = wp.Power(30, 3, "lo")
+        self.p.scan_inputs = self.p.tend_steam = lambda: None  # type: ignore[method-assign]
+        self.p.take_sample = lambda: self.sample(self.minute())  # type: ignore[method-assign]
+        self.p.suspend = self.fall_asleep  # type: ignore[method-assign]
 
-    def test_sleeps_only_after_the_window(self) -> None:
-        self.assertEqual(self.run_step(wp.Sample(), 1700)[0], [])
-        self.assertEqual(self.run_step(wp.Sample(), 1900)[0], ["zz"])
+    def minute(self) -> float:
+        return (self.now - 1e6) / 60
 
-    def test_use_or_hold_prevents_sleep(self) -> None:
-        self.assertEqual(self.run_step(wp.Sample(cpu=0.5), 1900)[0], [])
-        self.assertEqual(self.run_step(wp.Sample(cpu=None), 1900)[0], [])
-        self.assertEqual(self.run_step(wp.Sample(), 1900, awake=600)[0], [])
+    def fall_asleep(self) -> bool:
+        self.slept_at.append(self.minute())
+        self.asleep += 600
+        return True
 
-    def test_sleeps_one_window_after_the_last_key_not_two(self) -> None:
-        p = wp.Power(30, "lo")
-        now = [1e6]
-        slept: list[float] = []
-        p.scan_inputs = p.note_wake = p.tend_steam = lambda: None  # type: ignore[method-assign]
-        p.take_sample = lambda: wp.Sample(input_age_s=now[0] - 1e6)  # type: ignore[method-assign]
-        p.suspend = lambda: bool(slept.append(now[0] - 1e6)) or True  # type: ignore[method-assign]
-        with mock.patch.object(wp.time, "monotonic", lambda: now[0]):
-            while not slept and now[0] < 1e6 + 7200:
-                p.step()
-                now[0] += wp.SAMPLE_S
-        self.assertTrue(slept)
-        self.assertLessEqual(slept[0], 32 * 60)
-        self.assertGreaterEqual(slept[0], 30 * 60)
+    def run_until_sleep(self, limit: float = 200) -> float:
+        n, end = len(self.slept_at), self.minute() + limit
+        while len(self.slept_at) == n:
+            self.assertLess(self.minute(), end, "never slept")
+            self.p.step()
+            self.now += wp.SAMPLE_S
+        return self.slept_at[-1]
+
+    def test_person_gets_the_full_wait_and_only_once(self) -> None:
+        self.sample = lambda m: wp.Sample(input_age_s=(m - 10) * 60 if m >= 10 else 0)
+        self.assertAlmostEqual(self.run_until_sleep(), 41, delta=1)
+
+    def test_job_wake_sleeps_soon_after_the_job(self) -> None:
+        woke = self.run_until_sleep()
+        self.p.woken_for_job()
+        self.sample = lambda m: wp.Sample(jobs=["nix build"] if m < woke + 9 else [])
+        self.assertAlmostEqual(self.run_until_sleep() - woke, 12, delta=1)
+
+    def test_keyboard_wake_gets_the_full_wait(self) -> None:
+        woke = self.run_until_sleep()
+        self.assertAlmostEqual(self.run_until_sleep() - woke, 30, delta=1)
+
+    def test_person_during_a_job_wake_gets_the_full_wait(self) -> None:
+        woke = self.run_until_sleep()
+        self.p.woken_for_job()
+        self.sample = lambda m: wp.Sample(input_age_s=0 if m < woke + 2 else 1e9)
+        self.assertAlmostEqual(self.run_until_sleep() - woke, 32, delta=1)
+
+    def test_a_chat_is_a_person_even_if_the_job_notice_comes_second(self) -> None:
+        woke = self.run_until_sleep()
+        self.p.note_wake()
+        self.now += 5
+        self.p.person_here()
+        self.now += 5
+        self.p.woken_for_job()
+        self.assertAlmostEqual(self.run_until_sleep() - woke, 30, delta=1)
+
+    def test_job_does_not_cut_a_person_short(self) -> None:
+        self.p.woken_for_job()  # it was already awake
+        self.sample = lambda m: wp.Sample(jobs=["nix build"] if m < 5 else [])
+        self.p.person_here()
+        self.assertAlmostEqual(self.run_until_sleep(), 30, delta=1)
+
+    def test_hold(self) -> None:
+        self.p.awake_until = self.now + 120 * 60
+        self.assertAlmostEqual(self.run_until_sleep(), 123, delta=1)
+
+    def test_refused_sleep_waits_before_trying_again(self) -> None:
+        tries: list[float] = []
+        self.p.suspend = lambda: bool(tries.append(self.minute()))  # type: ignore[method-assign]
+        for _ in range(130):
+            self.p.step()
+            self.now += wp.SAMPLE_S
+        self.assertEqual(len(tries), 2)
 
 
 if __name__ == "__main__":

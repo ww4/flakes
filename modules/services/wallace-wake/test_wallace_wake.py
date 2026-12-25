@@ -21,8 +21,12 @@ class Fake(ww.Waker):
     """A wallace that wakes `after` packets have been sent (None = never)."""
 
     def __init__(self, after: int | None = 0) -> None:
-        super().__init__("127.0.0.1", "d8:bb:c1:0d:19:c7", "127.0.0.1")
+        super().__init__("127.0.0.1", "d8:bb:c1:0d:19:c7", "127.0.0.1", 1)
         self.after, self.sent = after, 0
+        self.told: list[str] = []
+
+    def tell(self, path: str) -> None:
+        self.told.append(path)
 
     async def awake(self) -> bool:
         return self.after is not None and self.sent >= self.after
@@ -38,8 +42,8 @@ class Packet(unittest.TestCase):
         self.assertEqual(p[:12].hex(), "ffffffffffffd8bbc10d19c7")
 
     def test_gates(self) -> None:
-        self.assertEqual(ww.parse_gates("3013:3003:ping,3014:3000"),
-                         [(3013, 3003, True), (3014, 3000, False)])
+        self.assertEqual(ww.parse_gates("3013:3003:ping,3014:3000:person,1:2"),
+                         [(3013, 3003, "ping"), (3014, 3000, "person"), (1, 2, "")])
         with self.assertRaises(ValueError):
             ww.parse_gates("1:2:pong")
 
@@ -49,7 +53,11 @@ class Net(unittest.IsolatedAsyncioTestCase):
         self.seen: list[bytes] = []
 
         async def backend(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
-            head = await r.readuntil(b"\r\n\r\n")
+            try:
+                head = await r.readuntil(b"\r\n\r\n")
+            except asyncio.IncompleteReadError:  # a bare connection check
+                w.close()
+                return
             body = await r.readexactly(5) if b"POST" in head else b""
             self.seen.append(head + body)
             await asyncio.sleep(0.05)
@@ -62,8 +70,8 @@ class Net(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         self.backend.close()
 
-    async def gate(self, waker: ww.Waker) -> int:
-        s = await asyncio.start_server(ww.gate(waker, port_of(self.backend), True), "127.0.0.1", 0)
+    async def gate(self, waker: ww.Waker, kind: str = "ping") -> int:
+        s = await asyncio.start_server(ww.gate(waker, port_of(self.backend), kind), "127.0.0.1", 0)
         self.addCleanup(s.close)
         return port_of(s)
 
@@ -80,6 +88,18 @@ class Net(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(out.endswith(b"yes"))
         self.assertEqual(w.sent, 1)
         self.assertEqual(self.seen, [b"POST /predict HTTP/1.1\r\n\r\nhello"])
+        self.assertEqual(w.told, ["/woken-for-job"])
+
+    async def test_job_on_an_awake_box_says_nothing(self) -> None:
+        w = Fake()
+        await ask(await self.gate(w), b"POST /predict HTTP/1.1\r\n\r\nhello")
+        self.assertEqual(w.told, [])
+
+    async def test_chat_is_a_person_whether_or_not_it_woke_the_box(self) -> None:
+        for after in (0, 1):
+            w = Fake(after)
+            await ask(await self.gate(w, "person"), b"GET / HTTP/1.1\r\n\r\n")
+            self.assertEqual(w.told, ["/person"])
 
     async def test_failed_wake_answers_503_then_fails_fast(self) -> None:
         ww.WAKE_TIMEOUT_S, old = 0.01, ww.WAKE_TIMEOUT_S
@@ -99,8 +119,8 @@ class Net(unittest.IsolatedAsyncioTestCase):
 
     async def test_steam_off_does_not_wake(self) -> None:
         w = Fake(after=1)
-        self.assertEqual((await ww.route(w, 1, "POST", "/steam/off"))[0], 200)
-        self.assertEqual((await ww.route(w, 1, "GET", "/status"))[1], {"awake": False})
+        self.assertEqual((await ww.route(w, "POST", "/steam/off"))[0], 200)
+        self.assertEqual((await ww.route(w, "GET", "/status"))[1], {"awake": False})
         self.assertEqual(w.sent, 0)
 
     async def test_steam_on_wakes_then_calls(self) -> None:
@@ -117,10 +137,31 @@ class Net(unittest.IsolatedAsyncioTestCase):
 
         s = await asyncio.start_server(power, "127.0.0.1", 0)
         self.addCleanup(s.close)
-        self.assertEqual(await ww.route(w, port_of(s), "POST", "/steam/on"),
+        w.power_port = port_of(s)
+        self.assertEqual(await ww.route(w, "POST", "/steam/on"),
                          (200, {"steam": "on", "ok": True}))
         self.assertTrue(self.seen[-1].startswith(b"POST /steam/on "))
         self.assertIn(b"X-Homelab", self.seen[-1])
+        self.assertEqual(w.told, [])  # a person asked, so not a job
+
+    async def test_notice_is_retried_until_it_lands(self) -> None:
+        answers = [b"HTTP/1.0 500 no\r\n\r\n", b"HTTP/1.0 200 OK\r\n\r\n"]
+        done = asyncio.Event()
+
+        async def power(r: asyncio.StreamReader, wr: asyncio.StreamWriter) -> None:
+            self.seen.append((await r.readuntil(b"\r\n\r\n")).split(b" HTTP")[0])
+            wr.write(answers.pop(0))
+            await wr.drain()
+            wr.close()
+            if not answers:
+                done.set()
+
+        s = await asyncio.start_server(power, "127.0.0.1", 0)
+        self.addCleanup(s.close)
+        real = ww.Waker("127.0.0.1", "d8:bb:c1:0d:19:c7", "127.0.0.1", port_of(s))
+        real.tell("/woken-for-job")
+        await asyncio.wait_for(done.wait(), 5)
+        self.assertEqual(self.seen, [b"POST /woken-for-job"] * 2)
 
 
 if __name__ == "__main__":

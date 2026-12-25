@@ -3,17 +3,22 @@
 One root daemon, because every part of it needs root and shares one question,
 "is this box in use?":
 
-  * samples activity every SAMPLE_S seconds and suspends after IDLE_MIN
-    minutes in which nothing counted as use
+  * samples activity every SAMPLE_S seconds and suspends IDLE_MIN minutes
+    after a person last used the box, or JOB_GRACE_MIN after the last job
+    ended, whichever is later
   * stops the Steam session once it has sat with no game and no input for the
     same time, or as soon as Steam itself has exited
   * starts Steam on Super+G, or on request from this machine or gromit
 
-What counts as use is in `reasons()`. A signal that cannot be read counts as
-IN USE, so a fault here costs electricity rather than a killed job.
+A wake counts as a person's (someone pressed a key) unless gromit says it woke
+the box for a job. So a box woken for a build goes back to sleep right after it,
+and a box someone was using still gets the full wait.
 
-Config via environment: POWER_IDLE_MIN, POWER_PORT, POWER_NIC,
-POWER_ALLOW (comma-separated client addresses; loopback is always allowed).
+What counts is in `people()` and `work()`. A signal that cannot be read counts
+as work, so a fault here costs electricity rather than a killed job.
+
+Config via environment: POWER_IDLE_MIN, POWER_JOB_GRACE_MIN,
+POWER_PORT, POWER_NIC, POWER_ALLOW (comma-separated client addresses; loopback is always allowed).
 """
 
 from __future__ import annotations
@@ -60,14 +65,29 @@ class Sample:
     cpu: float | None = 0.0
     net_bps: float | None = 0.0
     game: bool | None = False
+    radio: bool = False
     jobs: list[str] | None = field(default_factory=list)
     inhibitors: list[str] | None = field(default_factory=list)
     input_age_s: float = 1e9
     terminal_age_s: float = 1e9
 
 
-def reasons(s: Sample) -> list[str]:
-    """Why the box is in use right now; empty = it is not."""
+def people(s: Sample) -> list[str]:
+    """Signs of a person using the box right now."""
+    out: list[str] = []
+    if s.game:
+        out.append("game running")
+    if s.radio:
+        out.append("house radio")
+    if s.input_age_s < FRESH_S:
+        out.append("keyboard or mouse")
+    if s.terminal_age_s < FRESH_S:
+        out.append("terminal in use")
+    return out
+
+
+def work(s: Sample) -> list[str]:
+    """Jobs running right now, whoever they are for."""
     out: list[str] = []
     for name in ("cpu", "net_bps", "game", "jobs", "inhibitors"):
         if getattr(s, name) is None:
@@ -76,14 +96,8 @@ def reasons(s: Sample) -> list[str]:
         out.append(f"cpu {s.cpu:.0%}")
     if s.net_bps is not None and s.net_bps >= NET_BUSY_BPS:
         out.append(f"network {s.net_bps / 1e6:.1f} MB/s")
-    if s.game:
-        out.append("game running")
     out += s.jobs or []
     out += [f"inhibitor: {i}" for i in s.inhibitors or []]
-    if s.input_age_s < FRESH_S:
-        out.append("keyboard or mouse")
-    if s.terminal_age_s < FRESH_S:
-        out.append("terminal in use")
     return out
 
 
@@ -118,9 +132,12 @@ JOBS = {
     # may be copying inputs, or between two builds.
     "nix build": lambda c, a: ("nix-daemon" in a and "--stdio" in a) or "nix-store --serve" in a,
     "file copy": lambda c, a: c in ("rsync", "scp", "sftp-server"),
-    "house radio": lambda c, a: c == "ffmpeg" and "House radio" in a,
     "switching system": lambda c, a: "switch-to-configuration" in a,
 }
+
+
+def is_radio(comm: str, cmd: str) -> bool:
+    return comm == "ffmpeg" and "House radio" in cmd
 
 
 def find_jobs(procs: list[tuple[str, str]]) -> list[str]:
@@ -148,12 +165,18 @@ def suspended_s() -> float:
 
 
 class Power:
-    def __init__(self, idle_min: float, nic: str) -> None:
+    def __init__(self, idle_min: float, grace_min: float, nic: str) -> None:
         self.window_s = idle_min * 60
+        self.grace_s = grace_min * 60
         self.nic = nic
         now = time.monotonic()
         self.last_input = now
-        self.last_use = now
+        self.last_person = now
+        self.last_job = now
+        # The last wake, and who had last used the box before it.
+        self.woke_at = now
+        self.person_before_wake = now
+        self.retry_at = 0.0
         self.awake_until = 0.0
         self.steam_seen = now
         self.steam_was_on = False
@@ -165,6 +188,7 @@ class Power:
         self._fds: dict[str, int] = {}
         self._meta: set[int] = set()
         self._steam_lock = threading.Lock()
+        self._clock_lock = threading.RLock()
 
     # ── input ────────────────────────────────────────────────────────────────
 
@@ -199,7 +223,10 @@ class Power:
         for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, etype, code, value = EVENT.unpack_from(data, off)
             if etype in (EV_KEY, EV_REL, EV_ABS):
-                self.last_input = time.monotonic()
+                now = time.monotonic()
+                if now - self.last_input > 300:
+                    log.info("input again, from %s", next((p for p, f in self._fds.items() if f == fd), "?"))
+                self.last_input = now
             if etype != EV_KEY:
                 continue
             if code in KEY_META:
@@ -255,6 +282,7 @@ class Power:
             cpu=attempt("cpu", self.read_cpu),
             net_bps=attempt("network", self.read_net),
             game=None if procs is None else any(is_game(a) for _, a in procs),
+            radio=any(is_radio(c, a) for c, a in procs or []),
             jobs=None if procs is None else find_jobs(procs),
             inhibitors=attempt("inhibitors", block_inhibitors),
             input_age_s=time.monotonic() - self.last_input,
@@ -266,7 +294,7 @@ class Power:
     def steam(self, on: bool) -> bool:
         with self._steam_lock:
             if on:
-                self.last_use = self.last_input = self.steam_seen = time.monotonic()
+                self.last_person = self.last_input = self.steam_seen = time.monotonic()
                 if active(STEAM_UNIT):
                     return True
                 log.info("starting Steam")
@@ -317,36 +345,59 @@ class Power:
         return False
 
     def note_wake(self) -> None:
-        slept = suspended_s()
-        if slept - self.slept > 1:
-            log.info("woke after %.0f min asleep", (slept - self.slept) / 60)
-            self.last_use = time.monotonic()
-            self._cpu = self._net = None
-        self.slept = slept
+        with self._clock_lock:
+            slept = suspended_s()
+            if slept - self.slept > 1:
+                log.info("woke after %.0f min asleep", (slept - self.slept) / 60)
+                self.person_before_wake = self.last_person
+                self.woke_at = self.last_person = self.last_job = time.monotonic()
+                self._cpu = self._net = None
+            self.slept = slept
+
+    def woken_for_job(self) -> None:
+        """gromit woke the box for a job: do not credit that wake to a person."""
+        with self._clock_lock:
+            self.note_wake()  # this can arrive before the main loop has noticed
+            self.last_job = time.monotonic()
+            # Anyone who has used it since the wake still counts.
+            if self.last_person == self.woke_at:
+                self.last_person = self.person_before_wake
+                log.info("woken for a job")
+
+    def person_here(self) -> None:
+        with self._clock_lock:
+            self.note_wake()
+            self.last_person = time.monotonic()
+
+    def sleep_at(self) -> float:
+        return max(self.last_person + self.window_s, self.last_job + self.grace_s, self.retry_at)
 
     def step(self) -> None:
         self.note_wake()
         self.scan_inputs()
         self.sample = self.take_sample()
-        self.why = reasons(self.sample)
+        who, what = people(self.sample), work(self.sample)
         now = time.monotonic()
         if now < self.awake_until:
-            self.why.append(f"held awake {(self.awake_until - now) / 60:.0f} min more")
-        if self.why:
-            self.last_use = now
+            what.append(f"held awake {(self.awake_until - now) / 60:.0f} min more")
+        self.why = who + what
+        with self._clock_lock:
+            if who:
+                self.last_person = now
+            if what:
+                self.last_job = now
         self.tend_steam()
-        if now - self.last_use >= self.window_s:
-            self.suspend()
-            # Whether it slept or was refused, wait a full window before the
-            # next try.
-            self.note_wake()
-            self.last_use = time.monotonic()
+        if now >= self.sleep_at():
+            if self.suspend():
+                self.note_wake()
+            else:
+                self.retry_at = time.monotonic() + self.window_s
 
     def status(self) -> dict[str, object]:
         now = time.monotonic()
         return {
             "in_use": self.why,
-            "sleeps_in_min": round(max(0.0, self.window_s - (now - self.last_use)) / 60, 1),
+            "sleeps_in_min": round(max(0.0, self.sleep_at() - now) / 60, 1),
             "steam": active(STEAM_UNIT),
             "sample": asdict(self.sample),
         }
@@ -392,6 +443,12 @@ def handler(power: Power, allowed: set[str]) -> type[BaseHTTPRequestHandler]:
                 minutes = int(what[1])
                 power.awake_until = time.monotonic() + minutes * 60
                 self.reply(200, {"awake_min": minutes})
+            elif what == ["woken-for-job"]:
+                power.woken_for_job()
+                self.reply(200, {"ok": True})
+            elif what == ["person"]:
+                power.person_here()
+                self.reply(200, {"ok": True})
             elif what == ["sleep"]:
                 # Reply first: the connection does not survive the suspend.
                 self.reply(200, {"sleeping": True})
@@ -408,11 +465,13 @@ def handler(power: Power, allowed: set[str]) -> type[BaseHTTPRequestHandler]:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
-    power = Power(float(os.environ["POWER_IDLE_MIN"]), os.environ["POWER_NIC"])
+    power = Power(float(os.environ["POWER_IDLE_MIN"]), float(os.environ["POWER_JOB_GRACE_MIN"]),
+                  os.environ["POWER_NIC"])
     allowed = {"127.0.0.1"} | set(filter(None, os.environ.get("POWER_ALLOW", "").split(",")))
     server = ThreadingHTTPServer(("0.0.0.0", int(os.environ["POWER_PORT"])), handler(power, allowed))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    log.info("sleeping after %g min idle", power.window_s / 60)
+    log.info("sleeping %g min after a person, %g min after a job",
+             power.window_s / 60, power.grace_s / 60)
     while True:
         power.step()
         power.watch_inputs(SAMPLE_S)
