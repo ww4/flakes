@@ -94,6 +94,8 @@ in
       { key = "dining"; name = "Dining room lights"; }
       { key = "mudroom"; name = "Mudroom lights"; }
       { key = "hood"; name = "Vent hood light"; }
+      { key = "sconces"; name = "Master sconces"; }
+      { key = "tree"; name = "Christmas tree"; }          # unavailable out of season
     ];
   }];
 

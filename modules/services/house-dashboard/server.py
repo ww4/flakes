@@ -282,7 +282,7 @@ def lights_by_step(start: int, end: int, step: int) -> list[dict[str, float]]:
                 if for_s > held[i]:
                     held[i], best[i] = for_s, on
         for i, on in enumerate(best):
-            out[i].update(on)
+            out[i] = {**out[i], **on}
     return out
 
 
@@ -292,15 +292,56 @@ def lights_now(t: int, circuit: Callable[[int, int], list[tuple[int, int, dict[s
     return seen[-1][2] if seen and t - seen[-1][1] < 120 else None
 
 
-def hood_light(t: int) -> bool | None:
-    """The vent hood's own light: a steady 5 to 7 W on the hood's outlet, under
-    3 W when off. The fan and the griddle hide it, so then the reading from just
-    before counts. (app.js has the same rule for the replay.)"""
-    runs = stretches("sensor.oven_outlet_right_power", t - 14400, t)
-    if not runs or t - runs[-1][1] >= 120:
+def steady(entity: str, tell: Callable[[float], bool | None], start: int, end: int) -> list[tuple[int, int, bool | None]]:
+    """(from, to, on) for one light on a circuit with other things. `tell` says
+    on, off, or None when the reading is hidden by something bigger; then the
+    state from just before counts. A level has to last two readings."""
+    out: list[tuple[int, int, bool | None]] = []
+    was: bool | None = None
+    for a, z, w, readings in stretches(entity, start, end):
+        now_on = tell(w) if readings >= 2 else None
+        was = was if now_on is None else now_on
+        out.append((int(a), int(z), was))
+    return out
+
+
+def tree_season() -> bool:
+    d = datetime.now(ZONE)
+    return (d.month, d.day) >= (11, 25) or (d.month, d.day) <= (1, 10)
+
+
+TREE_WATTS = 220.0  # measured 2026-12-24, on no clamp: a step on the right-hand main
+# Each light: where it is read, and what its reading means (2026-12-24).
+STEADY: dict[str, tuple[str, Callable[[float], bool | None]]] = {
+    # The vent hood's own light, 5 to 7 W on the hood's outlet, under 3 W off. The
+    # fan and the griddle hide it. (app.js has the same rule for the replay.)
+    "hood": ("sensor.oven_outlet_right_power", lambda w: None if w >= 30 else w >= 4),
+    # The two sconces over the master bed, 3.2 W together on top of 11.6 W that
+    # never goes off. The mudroom freezer (+86 W) and chargers hide them.
+    "sconces": ("sensor.master_bath_outlets_power", lambda w: None if w >= 18 else w >= 13.3),
+    # The Christmas tree, 220 W. That side's other unclamped things are 10 to 60 W;
+    # the toaster and the kettle go far past it.
+    "tree": ("sensor.right_leg_unexplained_power", lambda w: True if 180 <= w <= 420 else False if w < 140 else None),
+}
+
+
+def steady_now(t: int, key: str) -> bool | None:
+    if key == "tree" and not tree_season():
         return None
-    quiet = [w for _, _, w, _ in runs if w < 30]
-    return quiet[-1] >= 4 if quiet else None
+    seen = steady(*STEADY[key], t - 14400, t)
+    return seen[-1][2] if seen and t - seen[-1][1] < 120 else None
+
+
+def steady_by_step(start: int, end: int, step: int, key: str) -> list[float]:
+    """Share of each step that it was on."""
+    out = [0.0] * ((end - start) // step + 1)
+    if key == "tree" and not tree_season():
+        return out
+    for a, z, on in steady(*STEADY[key], start, end):
+        if on:
+            for i in range(max(0, (a - start) // step), min(len(out) - 1, (z - start) // step) + 1):
+                out[i] += max(0, min(z + 15, start + (i + 1) * step) - max(a, start + i * step)) / step
+    return [min(1.0, x) for x in out]
 
 
 def light_states() -> Json:
@@ -311,7 +352,7 @@ def light_states() -> Json:
     return {
         **{k: None if over is None else k in over for k in ("sink", "kitchen", "bedroom", "bathroom", "fan")},
         **{k: None if cans is None else k in cans for k in ("laundry", "dining", "mudroom")},
-        "hood": hood_light(t),
+        **{k: steady_now(t, k) for k in STEADY},
     }
 
 
@@ -326,14 +367,16 @@ def now() -> Json:
     return {
         "t": t,
         "age": float(age[0]["value"][1]) if age else None,
-        "watts": {short(r["metric"], "_power"): float(r["value"][1]) for r in prom("query", query=POWER)},
+        "watts": {**{short(r["metric"], "_power"): float(r["value"][1]) for r in prom("query", query=POWER)},
+                  "christmas_tree": TREE_WATTS if steady_now(int(t), "tree") else 0.0},
         "temps": {short(r["metric"], "_thermometer_temperature"): fahrenheit(r["value"][1]) for r in prom("query", query=TEMP)},
         "humidity": {short(r["metric"], "_thermometer_humidity"): float(r["value"][1])
                      for r in prom("query", query='homeassistant_sensor_humidity_percent{entity=~".+_thermometer_humidity"}')},
         "on": [short(r["metric"], "") for r in states if r["value"][1] == "1"],
         # The last two minutes: an element between its on cycles is still in use.
         "stove": stove(int(t) - 120, int(t), 121)[0],
-        "lights": {**(lights_now(int(t), lights) or {}), **(lights_now(int(t), can_lights) or {})},
+        "lights": {**(lights_now(int(t), lights) or {}), **(lights_now(int(t), can_lights) or {}),
+                   **({"sconces": 3.2} if steady_now(int(t), "sconces") else {})},
         "tv": tv_playing(),
         "setpoint": fahrenheit(target[0]["value"][1]) if target else None,
         "mode": mode[0]["metric"]["mode"] if mode else None,
@@ -360,6 +403,11 @@ def day() -> Json:
     since = max(60, int(time.time() - midnight.timestamp()))
     energy = {short(r["metric"], "_energy"): round(float(r["value"][1]), 3)
               for r in prom("query", query=f'increase(homeassistant_sensor_energy_kwh{{entity=~".+_energy"}}[{since}s])')}
+    lit, sconces, tree = lights_by_step(start, end, STEP), steady_by_step(start, end, STEP, "sconces"), steady_by_step(start, end, STEP, "tree")
+    for i, share in enumerate(sconces):
+        if share > 0.5:
+            lit[i]["sconces"] = 3.2
+    energy["christmas_tree"] = round(sum(x for i, x in enumerate(tree) if start + i * STEP >= midnight.timestamp()) * TREE_WATTS * STEP / 3.6e6, 3)
     return {
         "start": start,
         "step": STEP,
@@ -367,10 +415,11 @@ def day() -> Json:
         "rate": RATE,
         # The mean of each 5-minute bucket, so short loads (kettle, toaster)
         # keep their true energy instead of being hit or missed.
-        "watts": series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1)),
+        "watts": {**series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1)),
+                  "christmas_tree": [round(x * TREE_WATTS, 1) for x in tree]},
         "temps": series(TEMP, "_thermometer_temperature", fahrenheit),
         "stove": stove(start, end, STEP),
-        "lights": lights_by_step(start, end, STEP),
+        "lights": lit,
         "cooling": next(iter(series(MODE.replace("}", ',mode="cool"}'), "", float).values()), None),
         "stereo": next(iter(series('homeassistant_binary_sensor_state{entity="binary_sensor.stereo_on"}', "", float).values()), None),
         "today": energy,
