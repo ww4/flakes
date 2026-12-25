@@ -46,6 +46,7 @@ const DEVICES = [
   { id: "mudroom_freezer", face: "n", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [29.05, 0, 34.35], size: [6.2, 0.98, 2.6] },
   { id: "pc_closet", face: "s", name: "Network closet", room: "master", group: "rest", at: [26.2, 0.5, 30.75], size: [2.9, 1.15, 2.5] },
   { id: "master_bath_outlets_only", name: "Master and bath outlets", room: "master", group: "rest", at: null },
+  { id: "north_lights", name: "Laundry, dining and mudroom lights", room: null, group: "rest", at: null },
   { id: "overhead_lights", name: "Kitchen, master and bath lights", room: null, group: "rest", at: null },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
 ];

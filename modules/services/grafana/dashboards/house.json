@@ -171,6 +171,15 @@
               "type": "prometheus",
               "uid": "PBFA97CFB590B2093"
             },
+            "refId": "L31",
+            "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.north_lights_power\"})",
+            "legendFormat": "Laundry, dining, mudroom lights"
+          },
+          {
+            "datasource": {
+              "type": "prometheus",
+              "uid": "PBFA97CFB590B2093"
+            },
             "refId": "L30",
             "expr": "max(homeassistant_sensor_power_w{entity=\"sensor.overhead_lights_power\"})",
             "legendFormat": "Overhead lights"
@@ -529,6 +538,21 @@
                   "value": {
                     "mode": "fixed",
                     "fixedColor": "#fff176"
+                  }
+                }
+              ]
+            },
+            {
+              "matcher": {
+                "id": "byName",
+                "options": "Laundry, dining, mudroom lights"
+              },
+              "properties": [
+                {
+                  "id": "color",
+                  "value": {
+                    "mode": "fixed",
+                    "fixedColor": "#ffe082"
                   }
                 }
               ]
