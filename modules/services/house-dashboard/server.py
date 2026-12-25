@@ -184,7 +184,9 @@ def can_lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
     story over the stretch, because a dimmer can also land on a pair's 25 W."""
     def move(a: tuple[int, float], b: tuple[int, float]) -> float:
         c = 3.0 * abs(a[0] - b[0])
-        if a[1] != b[1]:
+        if a[0] == b[0] and a[1] and b[1] and abs(a[1] - b[1]) < 2.5:
+            c += 0.2 if a[1] != b[1] else 0.0  # the dimmed cans drift by a watt or so by themselves
+        elif a[1] != b[1]:
             c += 2.5 + (2.0 if 22 < b[1] < 29 or 22 < abs(a[1] - b[1]) < 29 else 0.0)
         return c
 
