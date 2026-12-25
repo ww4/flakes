@@ -231,6 +231,11 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
     runs = stretches("sensor.overhead_lights_power", start, end)
     if not runs:
         return []
+    for before, r, after in zip(runs, runs[1:], runs[2:]):
+        # One reading on the way from one level to the next may have caught a
+        # switch halfway, so it says little (22:04 on 2026-12-24: 20, 30.6, 43 W).
+        if r[3] == 1 and min(before[2], after[2]) + 1 < r[2] < max(before[2], after[2]) - 1:
+            r[3] = 0.3
 
     # Reactive power is only stored once a minute, so short stretches have none.
     raw: dict[int, dict[str, float]] = {}
@@ -243,14 +248,18 @@ def lights(start: int, end: int) -> list[tuple[int, int, dict[str, float]]]:
 
     def fit(n: int, w: float, q: float | None, readings: float) -> float:
         want, want_q = TOTALS[n]
-        off = max(0.0, abs(w - BASE - want) - (3.0 if n & DIM else 0.5))
+        off = w - BASE - want
+        # A light draws up to 2 W extra for its first minutes, so a bit too much
+        # is easier to believe than too little.
+        off = max(0.0, abs(off) - (3.0 if n & DIM else 0.5)) / (2 if off > 0 and readings < 80 else 1)
         # one reading may have caught a switch halfway, so it counts for little
-        c = min((off / 0.7) ** 2, 16 if readings == 1 else 40) * min(readings, 4) / 2
+        c = min((off / 0.7) ** 2, 16 if readings <= 1 else 40) * min(readings, 4) / 2
         c += 4.0 if n & MASTER and not n & KITCHEN else 0.0
         return c + (0.0 if q is None else min(((q - want_q) / 2.5) ** 2, 10))
 
-    # start from dark, so the first level gets the simplest explanation
-    cost, back = {n: sum(p for i, p in enumerate(FLIP) if n >> i & 1) for n in STATES}, []
+    # Start from the simplest explanation of the first level. The kitchen's
+    # ceiling light is on most of the time, so that one comes free.
+    cost, back = {n: 1.0 * (not n & KITCHEN) + sum(p for i, p in enumerate(FLIP) if n >> i & 1 and 1 << i != KITCHEN) for n in STATES}, []
     for a, z, w, readings in runs:
         qs = [q for t, (seen, q) in var.items() if a <= t <= z and abs(seen - w) < 1]
         came = {n: n for n in STATES}
