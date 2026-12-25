@@ -316,9 +316,12 @@ STEADY: dict[str, tuple[str, Callable[[float], bool | None]]] = {
     # The vent hood's own light, 5 to 7 W on the hood's outlet, under 3 W off. The
     # fan and the griddle hide it. (app.js has the same rule for the replay.)
     "hood": ("sensor.oven_outlet_right_power", lambda w: None if w >= 30 else w >= 4),
-    # The two sconces over the master bed, 3.2 W together on top of 11.6 W that
-    # never goes off. The mudroom freezer (+86 W) and chargers hide them.
-    "sconces": ("sensor.master_bath_outlets_power", lambda w: None if w >= 18 else w >= 13.3),
+    # The two sconces over the master bed, 3.2 W together on top of 8.7 W that
+    # never goes off (the freezer's Inkbird is part of it). It was 11.6 W until
+    # Chris unplugged a VCR (2.9 W) at 19:48 on 2026-12-24: anything small and
+    # always on that is added or removed here moves the line between on and off.
+    # The mudroom freezer (+86 W) and chargers hide them.
+    "sconces": ("sensor.master_bath_outlets_power", lambda w: None if w >= 15 else w >= 10.3),
     # The Christmas tree, 220 W. That side's other unclamped things are 10 to 60 W;
     # the toaster and the kettle go far past it.
     "tree": ("sensor.right_leg_unexplained_power", lambda w: True if 180 <= w <= 420 else False if w < 140 else None),
