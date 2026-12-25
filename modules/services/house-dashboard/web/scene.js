@@ -50,6 +50,10 @@ const DEVICES = [
   { id: "overhead_lights", name: "Kitchen, master and bath lights", room: null, group: "rest", at: null },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
 ];
+// The tree stands by the living room's west window, from late November to early
+// January. No clamp of its own: the server spots its 220 W on the mains.
+const TREE_UP = (m => m === 11 || m === 0 && new Date().getDate() <= 10 || m === 10 && new Date().getDate() >= 25)(new Date().getMonth());
+if (TREE_UP) DEVICES.splice(3, 0, { id: "christmas_tree", face: "e", name: "Christmas tree", short: "Tree", room: "living", group: "rest", at: [3.4, 0, 12.2], size: [3.4, 2.1, 3.4] });
 for (const d of DEVICES) if (d.at) { d.at = [SX(d.at[0]), d.at[1], SZ(d.at[2])]; d.size = [d.size[0] / S3, d.size[1], d.size[2] / S3]; }
 const GROUPS = {
   rest: ["Always on and other", "#56647a"], cold: ["Fridges and freezers", "#8a7be0"], heat: ["Heating", "#d97036"],
@@ -100,6 +104,8 @@ const APPLIANCES = {
     for (const x of [-0.3, 0.3]) box(0.02, 0.24, 0.02, "dark", x * W, H * 0.96 + 0.12, -D * 0.12); box(W * 0.7, 0.05, D * 0.16, "dark", 0, H * 0.97, -D * 0.12); }, // router with antennas
   kitchen_fridge_unit: fridge, dining_fridge: fridge, laundry_freezer: chest, dining_freezer: chest, mudroom_freezer: chest,
   living_room_minisplit: split, master_minisplit: split,
+  christmas_tree: ({ W, H, cone, disc }) => { disc(0.2, 0.05, "wood", 0, 0.025, 0); disc(0.05, 0.25, "wood", 0, 0.15, 0); for (const [r1, r2, y] of [[0.34, 0.58, 0.42], [0.25, 0.49, 0.74], [0.16, 0.38, 1.06], [0.08, 0.27, 1.36], [0.02, 0.17, 1.62]]) cone(r1, r2, 0.42, "fir", 0, y, 0, 18);
+    cone(0.03, 0.12, 0.1, "straw", 0, 1.86, 0); cone(0.03, 0.055, 0.17, "robe", 0, 1.97, 0); disc(0.035, 0.05, "face", 0, 2.08, 0); cone(0.012, 0.037, 0.04, "robe", 0, 2.12, 0); }, // the caroler on top
 };
 
 function makeScene(canvas, labels, onPick, onView) {
@@ -177,7 +183,7 @@ function makeScene(canvas, labels, onPick, onView) {
   block(1, 24.4, 2.4, 26.9, 0.03, white, 0.84); block(1.15, 24.6, 2.25, 25.55, 0.012, mat(0xaab3c0), 0.866); block(1.15, 25.75, 2.25, 26.7, 0.012, mat(0xaab3c0), 0.866); block(0.9, 25.55, 1.1, 25.75, 0.3, black, 0.85); // double sink, faucet
   // living room, north wall: TV with the stereo shelf above, west of the kitchen opening
   // The TV leans back and the shelf is shallower than life, so both read from above.
-  const tvM = mat(0x1b2330, { roughness: 0.2, metalness: 0.2, emissive: 0x6fb4ff, emissiveIntensity: 0 }), stereoM = mat(0x2c333d, { emissive: 0xffa23a, emissiveIntensity: 0 });
+  const tvM = mat(0x1b2330, { roughness: 0.75, emissive: 0x6fb4ff, emissiveIntensity: 0 }), stereoM = mat(0x2c333d, { emissive: 0xffa23a, emissiveIntensity: 0 });
   block(4.2, 18.75, 10, 19.15, 1.0, wallM);
   const tv = new THREE.Group(); tv.position.set(SX(7.2), 0.3, SZ(17.75)); tv.rotation.x = -0.5; scene.add(tv);
   for (const [w, h, d, m, z] of [[1.22, 0.7, 0.05, black, 0], [1.14, 0.62, 0.02, tvM, 0.025]]) { const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); p.position.set(0, 0.35, z); p.castShadow = true; tv.add(p); }
@@ -272,7 +278,7 @@ function makeScene(canvas, labels, onPick, onView) {
     const hot = mat(0x20262f, { emissive: ELEMENTS.includes(d.id) ? 0xff4a14 : d.id === "pc_closet" ? 0x2f9dff : color, emissiveIntensity: 0, roughness: 0.4 });             // burners, windows, slots: these light up
     const el = d.id === "stove" ? Object.fromEntries(["small", "large", "small2", "large2", "oven"].map(e => [e, mat(0x20262f, { emissive: 0xff3d0c, emissiveIntensity: 0, roughness: 0.4 })])) : null;
     const lamp = mat(0x8d949e, { emissive: 0xffdfae, emissiveIntensity: 0 }); // the hood's own lights
-    const M = { ...el, lamp, body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
+    const M = { ...el, fir: mat(0x1f4a32), straw: mat(0xb8954a), robe: mat(0xb3202c), face: mat(0xe2b594), lamp, body, hot, dark: mat(0x272d37, { roughness: 0.5 }), steel: mat(0x9aa2ae, { roughness: 0.35 }), wood: mat(BUTCHER), cab: mat(CABINET), plywood: mat(0x9a7348), ledA, ledB, copper: mat(0xb0714a) };
     const add = (geo, m, x, y, z) => { const p = new THREE.Mesh(geo, M[m]); p.position.set(x, y, z); p.castShadow = p.receiveShadow = true; g.add(p); return p; };
     const [W, H, D] = turned ? [d.size[2], d.size[1], d.size[0]] : d.size;
     // front faces +z, width along x, y up from the base
@@ -292,6 +298,26 @@ function makeScene(canvas, labels, onPick, onView) {
     if (el) for (const [e, x, z, q] of [["small", -0.23, 0.26, 1], ["large", 0.23, 0.26, 1.35], ["large2", -0.23, -0.12, 1.35], ["small2", 0.23, -0.12, 1], ["oven", 0, 0.62, 1.7]]) { // a small halo per element
       const h = glow(0xff5a1e, q * 0.75), p = new THREE.Vector3(x * W, e === "oven" ? H * 0.5 : H + 0.06, z * D).applyEuler(g.rotation); h.position.copy(p.add(g.position)); el[e].halo = h; h.material.opacity = 0; }
     if (d.id.endsWith("minisplit")) { devs[d.id].air = air(d.id, g, W, D); airs.push(devs[d.id].air); }
+    if (d.id === "christmas_tree") {
+      // From Chris's photo (2026-12-24): white lights deep in the branches, small
+      // colored ones out at the tips, glowing poinsettias over the upper half.
+      const outer = y => Math.max(0.05, 0.6 * (1 - (y - 0.2) / 1.62)); // the tree's radius at a height
+      const string = (n, y0, y1, depth, size, map, colors, o) => {
+        const pos = [], col = [], c = new THREE.Color();
+        for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * Math.pow((i + 0.5) / n, 1.25), a = i * 2.39996 + n, q = outer(y) * depth; pos.push(Math.cos(a) * q, y, Math.sin(a) * q); c.setHex(colors[(i * 7) % colors.length]); col.push(c.r, c.g, c.b); }
+        const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+        const p = new THREE.Points(geo, new THREE.PointsMaterial({ map, size, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, ...o })); p.renderOrder = 2; g.add(p); return p.material;
+      };
+      const fl = document.createElement("canvas"); fl.width = fl.height = 64; const fx = fl.getContext("2d"); fx.translate(32, 32);
+      for (let ring = 0; ring < 2; ring++) for (let i = 0; i < 6; i++) { fx.save(); fx.rotate((i + ring / 2) * Math.PI / 3); fx.fillStyle = ring ? "#fff" : "#c8c8c8"; fx.beginPath(); fx.ellipse(0, ring ? -11 : -17, ring ? 5 : 7, ring ? 10 : 14, 0, 0, 7); fx.fill(); fx.restore(); }
+      const add2 = { blending: THREE.AdditiveBlending };
+      const white = string(110, 0.26, 1.7, 1.0, 0.3, glowTex, [0xffd796, 0xffe3b4], { ...add2, depthTest: false });
+      const tips = string(56, 0.24, 1.25, 1.13, 0.34, glowTex, [0xff2a2a, 0x28ff5a, 0x3a7bff, 0xffa21f, 0xff3fb0], add2);
+      const flowers = string(19, 0.85, 1.66, 1.24, 0.21, new THREE.CanvasTexture(fl), [0xffffff], {});
+      const halo = string(19, 0.85, 1.66, 1.24, 0.4, glowTex, [0xff2350], add2);
+      const warm = new THREE.PointLight(0xffb45e, 0, 3.6, 1.4); warm.position.set(0, 0.8, 0.8); g.add(warm);
+      devs[d.id].lit = on => { white.opacity = on ? 0.75 : 0; tips.opacity = on ? 1 : 0; halo.opacity = on ? 0.8 : 0; flowers.color.setHex(on ? 0xff3358 : 0x8c1c2c); warm.intensity = on ? 2.4 : 0; };
+    }
     if (d.id === "oven_outlet_right") {
       // its light: a soft cone down to the cooktop, and real light on what is below
       const fall = 0.56, beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.52, fall, 32, 1, true), new THREE.ShaderMaterial({ uniforms: { on: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
@@ -321,6 +347,11 @@ function makeScene(canvas, labels, onPick, onView) {
     const bulb = glow(0xffdfb4, size); bulb.position.copy(l.position); bulb.material.opacity = 0;
     lamps[id] = { l, bulb, strength, floor: lit[room].mesh.material };
   }
+
+  // The two sconces over the master bed, on the wall shared with the mudroom.
+  const brass = mat(0xa88a55), sconce = mat(0xd9d2c4, { emissive: 0xffd9a0, emissiveIntensity: 0 }), sconceGlow = [];
+  for (const x of [31.4, 34.8]) { block(x - 0.12, 32.25, x + 0.12, 32.45, 0.16, brass, 1.02); block(x - 0.26, 31.85, x + 0.26, 32.3, 0.2, sconce, 1.12); const h = glow(0xffd9a0, 0.8); h.position.set(SX(x), 1.24, SZ(31.9)); h.material.opacity = 0; sconceGlow.push(h); }
+  const bedside = new THREE.PointLight(0xffd3a0, 0, 2.6, 1.4); bedside.position.set(SX(33.1), 1.3, SZ(31.3)); scene.add(bedside);
 
   const media = {}; // the TV and stereo have no watts, only on or off
   for (const [id, name, x, y, z, below] of [["stereo", "Stereo", 7.2, 1.32, 18.4], ["tv", "TV", 7.2, 0.35, 17.2, true]]) { const b = document.createElement("div"); b.className = "lab dev"; b.hidden = true; labels.append(b); media[id] = { b, name, on: false, below, p: new THREE.Vector3(SX(x), y, SZ(z)) }; }
@@ -366,6 +397,7 @@ function makeScene(canvas, labels, onPick, onView) {
     for (const d of DEVICES) { const o = devs[d.id]; if (!o) continue; const w = W[d.id] || 0, k = w > (d.standby || 4) ? level(w) : 0;
       o.body.emissiveIntensity = k * k * 0.12 + k * (d.group === "cold" ? 0.45 : 0.1); o.hot.emissiveIntensity = k ? 0.8 + k * 1.3 : 0;
       o.s.material.opacity = k && !o.air ? 0.12 + k * 0.4 : 0; o.s.scale.setScalar(0.7 + k * k * 2.6);
+      if (o.lit) { o.s.material.opacity = 0; o.lit(w > 50); }
       if (o.el) { o.s.material.opacity = 0; for (const e in o.el) { // "preheat" is the oven at full power
         const x = e === "oven" ? Math.max(elements.oven || 0, elements.preheat || 0) : elements[e] || 0, on = x > 0 ? 0.35 + 0.65 * Math.min(1, x * 1.6) : 0; o.el[e].emissiveIntensity = on * 1.5; o.el[e].halo.material.opacity = on * 0.6; } }
       if (o.draw) { const on = w > 60; if (on !== o.draw.on) { o.draw.on = on; if (still) o.draw.power = on ? 1 : 0; } o.draw.force = Math.min(1, w / 220); }
@@ -443,6 +475,7 @@ function makeScene(canvas, labels, onPick, onView) {
     playing(state) { for (const k in media) { const m = media[k]; m.on = !!state[k]; m.b.innerHTML = m.name + (m.on ? `<b><span>${k === "tv" ? "playing" : "on"}</span></b>` : ""); m.b.classList.toggle("off", !m.on); }
       tvM.emissiveIntensity = media.tv.on ? 1.1 : 0; tvGlow.material.opacity = media.tv.on ? 0.32 : 0; stereoM.emissiveIntensity = media.stereo.on ? 2.6 : 0; stereoGlow.material.opacity = media.stereo.on ? 0.55 : 0; dirty = true; },
     lights(on) {
+      const over = on.sconces ? 1 : 0; sconce.emissiveIntensity = over * 1.6; bedside.intensity = over * 1.5; for (const h of sconceGlow) h.material.opacity = over * 0.7;
       const lift = new Map(); for (const k in lamps) { const p = lamps[k], is = !on[k] ? 0 : k === "bathroom" ? Math.min(1.4, 0.12 + on[k] / 16) : k === "dining" ? 0.1 + 0.95 * on[k] / 38.4 : 1; // both have a dimmer
         p.l.intensity = is * p.strength; p.bulb.material.opacity = Math.min(0.85, is * 0.75); lift.set(p.floor, (lift.get(p.floor) || 0) + is * 0.09); }
       for (const [m, x] of lift) { m.emissive.setHex(0xffb870); m.emissiveIntensity = x; } dirty = true; },
