@@ -26,18 +26,18 @@
 #   A3 L9  oven outlet R      B3 R6  stove        (240 V)
 #   A4 L15 dining fridge +    B4 R8  dishwasher
 #          laundry freezer
-#   A5 R7  fridge + microwave B5 R11 GARAGE HEAT TAPE, REVERSED
-#                             arrow (odd row on a B port). Moved here
-#                             2026-12-20 09:35; ~85 W, pf 1.0. Before:
-#                             R1 camper feed 12-14..12-20 (as
-#                             sensor.camper_*, which also holds the
-#                             heat tape 12-20..12-24), R10 pantry
+#   A5 R7  fridge + microwave B5 L5 LIGHTS: laundry, dining, mudroom,
+#                             REVERSED arrow (odd row on a B port). Moved
+#                             here 2026-12-24 18:58. Before: R11 garage
+#                             heat tape 12-20..12-24, R1 camper feed
+#                             12-14..12-20 (as sensor.camper_*, which also
+#                             holds the heat tape 12-20..12-24), R10 pantry
 #                             counter until 12-14.
-#   A6 R13 kitchen corner     B6 R12 overhead lights: kitchen,
-#                             master, bathroom. Moved here 2026-12-24
-#                             14:27, normal arrow (even row). Was R16,
-#                             the kettle (240 V), which is now spotted
-#                             on the mains instead (see kettleSignature).
+#   A6 R13 kitchen corner +   B6 R12 overhead lights: kitchen,
+#          R11 GARAGE         master, bathroom. Moved here 2026-12-24
+#          HEAT TAPE, both    14:27, normal arrow (even row). Was R16,
+#          wires in one clamp the kettle (240 V), which is now spotted
+#          since 12-24 18:50  on the mains instead (see kettleSignature).
 #   C1 L4  PC closet          C4 R18 living room mini split (240 V)
 #   C2 L1  master + bath      C5 L6  water heater (240 V)
 #          outlets, mudroom freezer. Moved from L10 (behind-oven left,
@@ -82,11 +82,11 @@ let
     { port = "a3"; id = "oven_outlet_right"; name = "Oven outlet (right)"; breaker = "L9"; }
     { port = "a4"; id = "dining_freezers"; name = "Dining fridge and laundry freezer"; breaker = "L15"; }
     { port = "a5"; id = "kitchen_fridge"; name = "Kitchen fridge and microwave"; breaker = "R7"; }
-    { port = "a6"; id = "kitchen_corner_outlets"; name = "Kitchen corner outlets"; breaker = "R13"; }
+    { port = "a6"; id = "garage_and_corner"; name = "Garage heat tape and toaster oven"; breaker = "R13"; what = "R11 and R13, two wires in one clamp (split below)"; }
     { port = "b2"; id = "dryer"; name = "Dryer"; breaker = "R3-4"; mult = 2; }
     { port = "b3"; id = "stove"; name = "Stove"; breaker = "R5-6"; mult = 2; }
     { port = "b4"; id = "dishwasher"; name = "Dishwasher"; breaker = "R8"; }
-    { port = "b5"; id = "garage_heat_tape"; name = "Garage heat tape"; breaker = "R11"; what = "garage circuit; steady ~85 W resistive, taken to be a heat tape"; }
+    { port = "b5"; id = "north_lights"; name = "Laundry, dining and mudroom lights"; breaker = "L5"; what = "seven LED cans: laundry 2, dining 3 (dimmer), mudroom 2"; }
     { port = "b6"; id = "overhead_lights"; name = "Kitchen, master and bath lights"; breaker = "R12"; what = "overhead lights and the kitchen ceiling fan"; }
     { port = "c1"; id = "pc_closet"; name = "PC closet"; breaker = "L4"; }
     { port = "c2"; id = "master_bath_outlets"; name = "Mudroom freezer and master/bath outlets"; breaker = "L1"; what = "master wall + bath outlets and the mudroom freezer"; }
@@ -326,6 +326,12 @@ let
     { circuit = "spare_clamp"; above = 300;
       small = { id = "dining_freezer"; name = "Dining freezer"; };
       big = { id = "washer"; name = "Washer"; }; }
+    # Two circuits in one clamp since 2026-12-24, to free one for the lights on
+    # L5. The heat tape never passed 350 W; the toaster oven draws nothing or
+    # 1,400 W and up. `uid` keeps the entities they had with their own clamps.
+    { circuit = "garage_and_corner"; above = 800;
+      small = { id = "garage_heat_tape"; name = "Garage heat tape"; uid = "circuit_garage_heat_tape"; };
+      big = { id = "kitchen_corner_outlets"; name = "Toaster oven"; uid = "circuit_kitchen_corner_outlets"; }; }
   ];
   splitSensors = sp:
     let
@@ -340,20 +346,20 @@ let
     [
       (common // {
         name = "${sp.small.name} power";
-        unique_id = "split_${sp.small.id}_power";
+        unique_id = "${sp.small.uid or "split_${sp.small.id}"}_power";
         default_entity_id = "sensor.${sp.small.id}_power";
         state = "{% set w = ${w} %}{{ ((this.state | float(0)) if w > ${toString sp.above} else w) | round(1) }}";
         attributes.split_from = "sensor.${sp.circuit}_power";
       })
       (common // {
         name = "${sp.big.name} power";
-        unique_id = "split_${sp.big.id}_power";
+        unique_id = "${sp.big.uid or "split_${sp.big.id}"}_power";
         default_entity_id = "sensor.${sp.big.id}_power";
         state = "{% set w = ${w} %}{{ ([w - (states('sensor.${sp.small.id}_power') | float(0)), 0] | max if w > ${toString sp.above} else 0) | round(1) }}";
         attributes.split_from = "sensor.${sp.circuit}_power";
       })
     ];
-  splitEnergy = a: (energy a.id a.name) // { unique_id = "split_${a.id}_energy"; };
+  splitEnergy = a: (energy a.id a.name) // { unique_id = "${a.uid or "split_${a.id}"}_energy"; };
 
   # Two more shared clamps, split so each appliance gets its own tile and
   # energy (Chris, 2026-12-15). Neither fits the threshold rule above.
