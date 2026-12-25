@@ -9,9 +9,17 @@ const S = { now: null, day: null, month: null, at: null, room: null };   // at: 
 const BY = Object.fromEntries(DEVICES.map(d => [d.id, d]));
 const house3d = window.THREE ? makeScene($("scene"), $("labels"), id => { S.room = S.room === id ? null : id; draw(); }, changed => { S.moved = changed; $("back").hidden = !S.room && !changed; $("stage").classList.toggle("near", !$("back").hidden); }) : null;
 
+/* the recognized lights as watts per room */
+const LAMPS = DEVICES.filter(d => d.lamps);
+const lampWatts = on => Object.fromEntries(LAMPS.map(d => [d.id, d.lamps.reduce((s, k) => s + ((on || {})[k] || 0), 0)]));
+function lampDay(D) {
+  if (!D.lights || D.watts[LAMPS[0].id]) return; const at = D.lights.map(lampWatts);
+  for (const { id } of LAMPS) { D.watts[id] = at.map(o => o[id]);
+    D.today[id] = at.reduce((s, o, i) => s + (D.start + i * D.step > D.midnight ? o[id] : 0), 0) * D.step / 3.6e6; }
+}
 /* the watts and temps for the moment being shown */
 function moment() {
-  if (S.at === null || !S.day) return { t: S.now.t, watts: tidy(S.now.watts), temps: S.now.temps, on: S.now.on };
+  if (S.at === null || !S.day) return { t: S.now.t, watts: tidy({ ...S.now.watts, ...lampWatts(S.now.lights) }), temps: S.now.temps, on: S.now.on };
   const pick = o => Object.fromEntries(Object.entries(o).map(([k, a]) => [k, a[S.at]]).filter(([, x]) => x !== null));
   return { t: S.day.start + S.at * S.day.step, watts: tidy(pick(S.day.watts)), temps: pick(S.day.temps), on: [] };
 }
@@ -28,7 +36,7 @@ const nameList = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " 
    ~220 W; the griddle pulls about 1.5 kW. */
 const GRIDDLE = 400;
 function splitOutlet(w) { const x = w.oven_outlet_right; if (x == null) return w; return x > GRIDDLE ? { ...w, griddle: x, oven_outlet_right: 0 } : { ...w, griddle: 0 }; }
-function splitDay(D) { const a = D.watts.oven_outlet_right; if (!a || D.watts.griddle) return;
+function splitDay(D) { lampDay(D); const a = D.watts.oven_outlet_right; if (!a || D.watts.griddle) return;
   D.watts.griddle = a.map(x => x === null ? null : x > GRIDDLE ? x : 0); D.watts.oven_outlet_right = a.map(x => x > GRIDDLE ? 0 : x);
   const kwh = D.watts.griddle.reduce((s, x, i) => s + (D.start + i * D.step > D.midnight ? x || 0 : 0), 0) * D.step / 3.6e6;
   D.today.griddle = Math.min(kwh, D.today.oven_outlet_right || 0); D.today.oven_outlet_right = (D.today.oven_outlet_right || 0) - D.today.griddle; }
@@ -54,10 +62,8 @@ function hoodSays(w) { // fan speeds measured 2026-12-13: low 111 W, medium 150,
   return [w > 60 ? `fan on ${w < 130 ? "low" : w < 175 ? "medium" : "high"}` : "", hoodLight() ? "light on" : ""].filter(Boolean).join(", ");
 }
 const lightsOn = () => (S.at === null ? S.now.lights : S.day.lights && S.day.lights[S.at]) || {};
-const LIGHT_NAMES = { sink: "over the kitchen sink", kitchen: "kitchen ceiling", bathroom: "bathroom", bedroom: "bedroom", fan: "bathroom fan", sconces: "over the bed", laundry: "laundry room", dining: "dining room", mudroom: "mudroom" };
-const NORTH = ["laundry", "dining", "mudroom"]; // the L5 circuit; the rest are on R12
-const lightsSay = north => nameList(Object.entries(lightsOn()).filter(([k]) => k !== "sconces" && NORTH.includes(k) === north)
-  .map(([k, w]) => LIGHT_NAMES[k] + (k === "bathroom" && w < 7 || k === "dining" && w < 30 ? " (dim)" : "")));
+const LIGHT_NAMES = { sink: "over the sink", kitchen: "ceiling", bathroom: "lights", fan: "fan" }; // where a room has more than one
+const lightsSay = d => nameList(d.lamps.filter(k => lightsOn()[k]).map(k => [LIGHT_NAMES[k], k === "bathroom" && lightsOn()[k] < 7 || k === "dining" && lightsOn()[k] < 30 ? "dim" : ""].filter(Boolean).join(" ")).filter(Boolean));
 /* Which stove elements are in use, from the server: { small: share of the time on, ... } */
 const stoveAt = () => (S.at === null ? S.now.stove : S.day.stove && S.day.stove[S.at]) || {};
 function stoveSays() {
@@ -104,9 +110,9 @@ function draw() {
     house3d.playing({ tv: S.at === null && S.now.tv, stereo: S.at === null ? S.now.on.includes("stereo_on") : S.day.stereo && S.day.stereo[S.at] }); house3d.daylight(d); house3d.focus(S.room); $("back").hidden = !S.room && !S.moved; $("stage").classList.toggle("near", !$("back").hidden);
     for (const v of DEVICES) if (v.at && v.room === S.room) { const x = w[v.id] || 0; house3d.names[v.id].innerHTML = v.id === "griddle" && x < 4 ? "" : `${v.short || v.name}${x >= 4 ? `<b><span>${fmtW(x)}</span></b>` : ""}`; house3d.names[v.id].classList.toggle("off", x < 4); }
     for (const [id, b] of Object.entries(house3d.tags)) {
-      const r = ROOMS[id], x = DEVICES.reduce((s, v) => s + (v.room === id ? w[v.id] || 0 : 0), 0), t = r.temp && m.temps[r.temp];
-      b.innerHTML = `${r.name}<b>${t != null && t !== undefined && r.temp ? Math.round(t) + "° " : ""}<span>${x >= 4 ? fmtW(x) : r.temp ? "" : "idle"}</span></b>`;
-      b.className = "lab" + (S.room === id ? " sel" : "") + (x < 4 ? " off" : ""); b.setAttribute("aria-pressed", S.room === id);
+      const r = ROOMS[id], x = DEVICES.reduce((s, v) => s + (v.room === id ? w[v.id] || 0 : 0), 0), t = r.temp && m.temps[r.temp], idle = x < 4 && !LAMPS.some(v => v.room === id && w[v.id]);
+      b.innerHTML = `${r.name}<b>${t != null && t !== undefined && r.temp ? Math.round(t) + "° " : ""}<span>${!idle ? fmtW(x) : r.temp ? "" : "idle"}</span></b>`;
+      b.className = "lab" + (S.room === id ? " sel" : "") + (idle ? " off" : ""); b.setAttribute("aria-pressed", S.room === id);
     }
   }
   running(m, live); cursor();
@@ -125,10 +131,10 @@ function onFor(id, end) {
 }
 function running(m, live) {
   const end = S.at === null ? 288 : S.at, list = DEVICES.filter(d => !S.room || d.room === S.room).sort((a, b) => (m.watts[b.id] || 0) - (m.watts[a.id] || 0));
-  const on = list.filter(d => (m.watts[d.id] || 0) >= 5), off = list.filter(d => (m.watts[d.id] || 0) < 5 && d.id !== "unmonitored");
+  const runs = d => (m.watts[d.id] || 0) >= (d.lamps ? 1 : 5), on = list.filter(runs), off = list.filter(d => !runs(d) && d.id !== "unmonitored");
   const air = splitModes(m);
   $("running").innerHTML = on.map(d => { const ice = d.defrost && m.on.includes(d.defrost);
-    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : d.id === "oven_outlet_right" ? hoodSays(m.watts[d.id]) : d.id === "master_bath_outlets_only" && lightsOn().sconces ? "sconces on" : d.id === "overhead_lights" || d.id === "north_lights" ? lightsSay(d.id === "north_lights") : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
+    return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : d.id === "oven_outlet_right" ? hoodSays(m.watts[d.id]) : d.id === "master_bath_outlets_only" && lightsOn().sconces ? "sconces on" : d.lamps ? lightsSay(d) : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
   $("quiet").textContent = off.length ? "Idle: " + off.map((d, i) => i ? d.name[0].toLowerCase() + d.name.slice(1) : d.name).join(", ") + "." : "";
   $("roomchip").hidden = !S.room; if (S.room) $("roomchip").textContent = ROOMS[S.room].name + " only. Show all";
 }

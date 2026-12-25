@@ -46,8 +46,15 @@ const DEVICES = [
   { id: "mudroom_freezer", face: "n", name: "Mudroom freezer", short: "Freezer", room: "mudroom", group: "cold", at: [29.05, 0, 34.35], size: [6.2, 0.98, 2.6] },
   { id: "pc_closet", face: "s", name: "Network closet", room: "master", group: "rest", at: [26.2, 0.5, 30.75], size: [2.9, 1.15, 2.5] },
   { id: "master_bath_outlets_only", name: "Master and bath outlets", room: "master", group: "rest", at: null },
-  { id: "north_lights", name: "Laundry, dining and mudroom lights", room: null, group: "rest", at: null },
-  { id: "overhead_lights", name: "Kitchen, master and bath lights", room: null, group: "rest", at: null },
+  // Lights count toward their own room. "lamps": the names the server gives what
+  // it recognizes on the two lighting clamps. What it can't place there stays in
+  // "Everything else". The hood light and the sconces are already in their outlets.
+  { id: "kitchen_lights", name: "Kitchen lights", room: "kitchen", group: "rest", at: null, lamps: ["sink", "kitchen"] },
+  { id: "dining_lights", name: "Dining room lights", room: "dining", group: "rest", at: null, lamps: ["dining"] },
+  { id: "laundry_lights", name: "Laundry lights", room: "laundry", group: "rest", at: null, lamps: ["laundry"] },
+  { id: "mudroom_lights", name: "Mudroom lights", room: "mudroom", group: "rest", at: null, lamps: ["mudroom"] },
+  { id: "master_lights", name: "Master ceiling light", room: "master", group: "rest", at: null, lamps: ["bedroom"] },
+  { id: "bathroom_lights", name: "Bathroom lights and fan", room: "bathroom", group: "rest", at: null, lamps: ["bathroom", "fan"] },
   { id: "unmonitored", name: "Everything else", room: null, group: "rest", at: null },
 ];
 // The tree stands by the living room's west window, from late November to early
