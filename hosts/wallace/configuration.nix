@@ -12,6 +12,7 @@
     ./netradio-profile-server.nix # gromit's music-library profiler (YAMNet + era measurements), same fallback shape
     ./wake-on-lan.nix  # magic-packet wake on enp42s0, so it can sleep when idle
     ./power            # sleep when idle, Steam only when called for
+    ./sc4-autosave.nix # SimCity 4 saves itself every 10 minutes
   ];
 
   # Dual-boot: GRUB (EFI) with os-prober so the menu lists NixOS + Windows.
