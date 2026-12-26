@@ -73,6 +73,19 @@ class Input(unittest.TestCase):
         self.assertGreater(self.p.last_input, 0.0)
 
 
+class Terminals(unittest.TestCase):
+    def age(self, uid: int) -> float:
+        st = mock.Mock(st_uid=uid, st_atime=wp.time.time() - 5, st_mtime=0)
+        with mock.patch.object(wp.glob, "glob", lambda _: ["/dev/pts/0"]), \
+             mock.patch.object(wp.os, "stat", lambda _: st):
+            return wp.Power.terminal_age()
+
+    def test_build_terminals_are_not_people(self) -> None:
+        self.assertLess(self.age(1000), 60)
+        for uid in (0, 30001):
+            self.assertGreater(self.age(uid), 1e8)
+
+
 class Loop(unittest.TestCase):
     """step() against a pretend clock and machine. Times are minutes."""
 
@@ -139,6 +152,43 @@ class Loop(unittest.TestCase):
         self.sample = lambda m: wp.Sample(jobs=["nix build"] if m < 5 else [])
         self.p.person_here()
         self.assertAlmostEqual(self.run_until_sleep(), 30, delta=1)
+
+    def finish(self, steam: bool = True, procs: tuple = ()) -> tuple[bool, list[bool]]:
+        calls: list[bool] = []
+        self.p.steam = lambda on: bool(calls.append(on)) or True  # type: ignore[method-assign]
+        with mock.patch.object(wp, "active", lambda unit: steam), \
+             mock.patch.object(wp, "processes", lambda: list(procs)):
+            done = self.p.finish()
+            if done:
+                self.p.step()
+        return done, calls
+
+    def test_done_sleeps_at_once(self) -> None:
+        self.p.person_here()
+        self.assertEqual(self.finish(), (True, [False]))
+        self.assertEqual(len(self.slept_at), 1)
+
+    def test_done_waits_for_a_job(self) -> None:
+        self.p.person_here()
+        self.sample = lambda m: wp.Sample(jobs=["nix build"] if m < 8 else [])
+        self.p.step()
+        self.finish()
+        self.assertEqual(self.slept_at, [])
+        self.assertAlmostEqual(self.run_until_sleep(), 11, delta=1)
+
+    def test_done_never_kills_a_game(self) -> None:
+        game = ("reaper", "reaper SteamLaunch AppId=285160 -- x")
+        self.assertEqual(self.finish(procs=(game,)), (False, []))
+        self.assertEqual(self.slept_at, [])
+
+    def test_letting_go_of_the_keys_is_not_a_person(self) -> None:
+        self.p.deaf_until = self.now + 10
+        self.p.last_input = 0.0
+        self.p.on_events(3, ev(1, 34, 0))
+        self.assertEqual(self.p.last_input, 0.0)
+        self.now += 11
+        self.p.on_events(3, ev(1, 34, 0))
+        self.assertEqual(self.p.last_input, self.now)
 
     def test_hold(self) -> None:
         self.p.awake_until = self.now + 120 * 60
