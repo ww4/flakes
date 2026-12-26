@@ -8,7 +8,8 @@ One root daemon, because every part of it needs root and shares one question,
     ended, whichever is later
   * stops the Steam session once it has sat with no game and no input for the
     same time, or as soon as Steam itself has exited
-  * starts Steam on Super+G, or on request from this machine or gromit
+  * on Super+G, or on request from this machine or gromit, opens Steam, or
+    closes it and goes to sleep if it is already open
 
 A wake counts as a person's (someone pressed a key) unless gromit says it woke
 the box for a job. So a box woken for a build goes back to sleep right after it,
@@ -48,6 +49,8 @@ CPU_BUSY = 0.03
 # Downloads, copies and game streams. The house radio is ~0.024 MB/s.
 NET_BUSY_BPS = 500_000
 STEAM_START_GRACE_S = 60.0
+
+FIRST_LOGIN_UID, FIRST_BUILD_UID = 1000, 30000
 
 STEAM_UNIT = "greetd.service"
 CONSOLE_UNIT = "getty@tty1.service"
@@ -191,6 +194,8 @@ class Power:
         self.woke_at = now
         self.person_before_wake = now
         self.retry_at = 0.0
+        self.sleep_now = False
+        self.deaf_until = 0.0
         self.awake_until = 0.0
         self.steam_seen = now
         self.steam_was_on = False
@@ -217,8 +222,9 @@ class Power:
 
     def watch_inputs(self, seconds: float) -> None:
         end = time.monotonic() + seconds
-        while (left := end - time.monotonic()) > 0:
-            ready, _, _ = select.select(list(self._fds.values()), [], [], left)
+        while (left := end - time.monotonic()) > 0 and not self.sleep_now:
+            # At most a second, so that a request to sleep is noticed promptly.
+            ready, _, _ = select.select(list(self._fds.values()), [], [], min(left, 1))
             for fd in ready:
                 try:
                     data = os.read(fd, EVENT.size * 64)
@@ -229,15 +235,15 @@ class Power:
                     self._fds = {p: f for p, f in self._fds.items() if f != fd}
                     continue
                 if self.on_events(fd, data):
-                    self.steam(True)
+                    self.toggle()
 
     def on_events(self, fd: int, data: bytes) -> bool:
         """Note the activity; True when Super+G was pressed."""
         hotkey = False
         for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
             _, _, etype, code, value = EVENT.unpack_from(data, off)
-            if etype in (EV_KEY, EV_REL, EV_ABS):
-                now = time.monotonic()
+            now = time.monotonic()
+            if etype in (EV_KEY, EV_REL, EV_ABS) and now >= self.deaf_until:
                 if now - self.last_input > 300:
                     log.info("input again, from %s", next((p for p, f in self._fds.items() if f == fd), "?"))
                 self.last_input = now
@@ -272,7 +278,11 @@ class Power:
 
     @staticmethod
     def terminal_age() -> float:
-        """Seconds since anyone typed in, or anything printed to, a terminal."""
+        """Seconds since a login terminal was typed in or printed to.
+
+        Nix gives every build a terminal too, owned by a build user (uid 30001
+        and up); those are not people.
+        """
         ages = [1e9]
         now = time.time()
         for path in glob.glob("/dev/pts/[0-9]*"):
@@ -280,7 +290,8 @@ class Power:
                 st = os.stat(path)
             except FileNotFoundError:
                 continue
-            ages.append(now - max(st.st_atime, st.st_mtime))
+            if FIRST_LOGIN_UID <= st.st_uid < FIRST_BUILD_UID:
+                ages.append(now - max(st.st_atime, st.st_mtime))
         return min(ages)
 
     def take_sample(self) -> Sample:
@@ -309,6 +320,7 @@ class Power:
         with self._steam_lock:
             if on:
                 self.last_person = self.last_input = self.steam_seen = time.monotonic()
+                self.sleep_now, self.deaf_until = False, 0.0
                 if active(STEAM_UNIT):
                     return True
                 log.info("starting Steam")
@@ -321,6 +333,38 @@ class Power:
             if r.returncode:
                 log.error("systemctl: %s", r.stderr.strip())
             return r.returncode == 0
+
+    def toggle(self) -> None:
+        if active(STEAM_UNIT):
+            self.finish()
+        else:
+            self.steam(True)
+
+    def finish(self) -> bool:
+        """The person is done: close Steam, then sleep as soon as no job needs us.
+
+        Refused while a game is running, because closing Steam would kill it and
+        lose whatever was not saved.
+        """
+        procs = processes()
+        if any(is_game(a) for _, a in procs):
+            log.info("a game is running: not closing Steam")
+            return False
+        if active(STEAM_UNIT):
+            self.steam(False)
+        busy = work(self.sample)
+        now = time.monotonic()
+        with self._clock_lock:
+            # Forget the person, and do not take the keys being let go of for a
+            # new one.
+            self.last_person = now - self.window_s
+            self.last_input = min(self.last_input, now - FRESH_S)
+            self.deaf_until = now + 10
+            self.awake_until = 0.0
+        # A job keeps the box up until it ends, then its usual grace applies.
+        self.sleep_now = not busy
+        log.info("done for now: %s", "waiting for " + ", ".join(busy) if busy else "going to sleep")
+        return True
 
     def tend_steam(self) -> None:
         if not active(STEAM_UNIT):
@@ -388,6 +432,12 @@ class Power:
 
     def step(self) -> None:
         self.note_wake()
+        if self.sleep_now:
+            self.sleep_now = False
+            # Jobs only: CPU use right now is Steam closing.
+            if not find_jobs(processes()) and self.suspend():
+                self.note_wake()
+                return
         self.scan_inputs()
         self.sample = self.take_sample()
         who, what = people(self.sample), work(self.sample)
@@ -457,6 +507,10 @@ def handler(power: Power, allowed: set[str]) -> type[BaseHTTPRequestHandler]:
                 minutes = int(what[1])
                 power.awake_until = time.monotonic() + minutes * 60
                 self.reply(200, {"awake_min": minutes})
+            elif what == ["done"]:
+                done = power.finish()
+                self.reply(200 if done else 409,
+                           {"ok": done} if done else {"error": "a game is running"})
             elif what == ["woken-for-job"]:
                 power.woken_for_job()
                 self.reply(200, {"ok": True})

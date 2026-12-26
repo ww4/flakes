@@ -8,7 +8,7 @@
 #   Immich ML      a loopback gate; homelab-values.nix points mlUrl at it
 #   Open WebUI     opening the page or asking a question goes through a gate;
 #                  everything else goes direct, see open-webui-proxy.nix
-#   Steam          two Home Assistant buttons (below)
+#   Steam          a Home Assistant switch (below)
 #
 # NOT woken, on purpose: the switchboard's and the radio DJ's voices, and the
 # library profiler. They already fall back to gromit's own copies, and a DJ
@@ -41,24 +41,12 @@ let
     exec ${pkgs.netcat}/bin/nc "$1" "$2"
   '';
 
-  steam = path: {
-    url = "${control}/steam/${path}";
+  call = path: {
+    url = "${control}${path}";
     method = "post";
     timeout = 180;   # a wake, then Steam starting
   };
-  # Not a press restored when HA starts (from_state is None then).
-  realPress = {
-    condition = "template";
-    value_template = "{{ trigger.from_state is not none and trigger.from_state.state != 'unavailable' }}";
-  };
-  button = way: alias: {
-    id = "wallace_steam_${way}";
-    inherit alias;
-    mode = "single";
-    triggers = [ { trigger = "state"; entity_id = "input_button.wallace_steam_${way}"; } ];
-    conditions = [ realPress ];
-    actions = [ { action = "rest_command.wallace_steam_${way}"; } ];
-  };
+  refresh = { action = "homeassistant.update_entity"; target.entity_id = "binary_sensor.wallace_steam"; };
 in
 {
   systemd.services.wallace-wake = {
@@ -93,18 +81,35 @@ in
       ProxyCommand ${sshProxy} %h %p
   '';
 
+  services.home-assistant.extraComponents = lib.mkIf config.services.home-assistant.enable [ "rest" ];
   services.home-assistant.config = lib.mkIf config.services.home-assistant.enable {
     rest_command = {
-      wallace_steam_on = steam "on";
-      wallace_steam_off = steam "off";
+      wallace_play = call "/steam/on";
+      wallace_done = call "/done";
     };
-    input_button = {
-      wallace_steam_on = { name = "Play Steam on Wallace"; icon = "mdi:steam"; };
-      wallace_steam_off = { name = "Close Steam on Wallace"; icon = "mdi:power"; };
-    };
-    "automation wallace" = [
-      (button "on" "Wallace: play Steam")
-      (button "off" "Wallace: close Steam")
-    ];
+    # Asking does not wake wallace; while it sleeps the answer is simply "off".
+    rest = [{
+      resource = "${control}/status";
+      scan_interval = 30;
+      timeout = 15;
+      binary_sensor = [
+        { name = "Wallace awake"; unique_id = "wallace_awake"; device_class = "running"; value_template = "{{ value_json.awake }}"; }
+        { name = "Wallace Steam"; unique_id = "wallace_steam"; device_class = "running"; value_template = "{{ value_json.steam }}"; }
+      ];
+    }];
+    # One toggle (Chris, 2026-12-25): on = wake up and open Steam, off = close
+    # Steam and go to sleep. Wallace refuses "off" while a game is running, and
+    # then the switch simply stays on.
+    "template wallace" = [{
+      switch = [{
+        name = "Play on Wallace";
+        unique_id = "wallace_play";
+        default_entity_id = "switch.wallace_play";
+        icon = "mdi:steam";
+        state = "{{ is_state('binary_sensor.wallace_steam', 'on') }}";
+        turn_on = [ { action = "rest_command.wallace_play"; } refresh ];
+        turn_off = [ { action = "rest_command.wallace_done"; } refresh ];
+      }];
+    }];
   };
 }

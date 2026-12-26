@@ -7,8 +7,8 @@ packet when something here needs it, and holds the caller until it answers.
             is relayed byte for byte.
   control   POST /wake        wake it; answers once it is up (503 if it is not)
             POST /steam/on    wake it, then start Steam there
-            POST /steam/off   stop Steam there; never wakes it
-            GET  /status      {"awake": bool}; never wakes it
+            POST /done        close Steam and let it sleep; never wakes it
+            GET  /status      {"awake": bool, "steam": bool}; never wakes it
 
 Immich asks GET /ping every 30 s to decide whether its ML server is healthy.
 Waking wallace for that would mean it never slept, so a gate marked `ping`
@@ -222,6 +222,18 @@ def gate(waker: Waker, target: int, kind: str):  # type: ignore[no-untyped-def]
     return serve
 
 
+async def power_status(waker: Waker) -> dict[str, object]:
+    """What wallace's own power daemon says, without waking the box."""
+    conn = await waker.connect(waker.power_port, 5)
+    try:
+        conn[1].write(b"GET /status HTTP/1.0\r\nHost: wallace\r\n\r\n")
+        await conn[1].drain()
+        reply = await asyncio.wait_for(conn[0].read(), 5)
+        return json.loads(reply.split(b"\r\n\r\n", 1)[1])
+    finally:
+        await close(conn[1])
+
+
 async def power_call(waker: Waker, path: str) -> bool:
     """POST to wallace's own power daemon."""
     conn = await waker.connect(waker.power_port, 5)
@@ -237,7 +249,9 @@ async def power_call(waker: Waker, path: str) -> bool:
 
 async def route(waker: Waker, method: str, path: str) -> tuple[int, dict[str, object]]:
     if (method, path) == ("GET", "/status"):
-        return 200, {"awake": await waker.awake()}
+        if not await waker.awake():
+            return 200, {"awake": False, "steam": False}
+        return 200, {"awake": True, "steam": bool((await power_status(waker))["steam"])}
     if (method, path) == ("POST", "/wake"):
         up = await waker.wake("a request on this box")
         return (200 if up else 503), {"awake": up}
@@ -250,11 +264,11 @@ async def route(waker: Waker, method: str, path: str) -> tuple[int, dict[str, ob
         await close(conn[1])
         done = await power_call(waker, path)
         return (200 if done else 502), {"steam": "on", "ok": done}
-    if (method, path) == ("POST", "/steam/off"):
+    if (method, path) == ("POST", "/done"):
         if not await waker.awake():
-            return 200, {"steam": "off", "ok": True}
+            return 200, {"ok": True}
         done = await power_call(waker, path)
-        return (200 if done else 502), {"steam": "off", "ok": done}
+        return (200 if done else 409), {"ok": done}
     return 404, {"error": "no such path"}
 
 

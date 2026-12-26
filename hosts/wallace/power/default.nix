@@ -7,11 +7,13 @@
 #
 # HOW IT IS CALLED
 #   Steam      Super+G on wallace's keyboard, `wallace-power steam on`, or the
-#              "Play Steam on Wallace" button in Home Assistant
+#              "Play on Wallace" switch in Home Assistant
 #   the box    any key on its keyboard, or gromit: a Nix build, a photo to
 #              analyse, a chat (modules/services/wallace-wake.nix over there)
 #
-# HOW IT STOPS. Woken by gromit for a job, it suspends 3 minutes after the job
+# HOW IT STOPS. The same key or switch again closes Steam and puts the box to
+# sleep, unless a game is running (quit it first) or a job still needs the box.
+# `wallace-power done` does the same. Otherwise: woken by gromit for a job, it suspends 3 minutes after the job
 # ends (Chris, 2026-12-25: "if we woke it up to do a particular job we should
 # just put it back to sleep afterwards"). After a person (keyboard, Steam, chat,
 # terminal, house radio) it waits 30 minutes, and Steam closes. A RUNNING GAME
@@ -55,9 +57,10 @@ let
             ""|*[!0-9]*) echo "usage: wallace-power awake MINUTES" >&2; exit 2 ;;
           esac
           call -X POST "$url/awake/$2" ;;
+        done) call -X POST "$url/done" ;;
         sleep) call -X POST "$url/sleep" ;;
         *)
-          echo "usage: wallace-power [status | steam on|off | awake MINUTES | sleep]" >&2
+          echo "usage: wallace-power [status | steam on|off | done | awake MINUTES | sleep]" >&2
           exit 2 ;;
       esac
     '';

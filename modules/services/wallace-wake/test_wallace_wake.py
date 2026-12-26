@@ -117,11 +117,24 @@ class Net(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await asyncio.gather(*(w.wake("x") for _ in range(5))), [True] * 5)
         self.assertEqual(w.sent, 1)
 
-    async def test_steam_off_does_not_wake(self) -> None:
+    async def test_done_and_status_do_not_wake(self) -> None:
         w = Fake(after=1)
-        self.assertEqual((await ww.route(w, "POST", "/steam/off"))[0], 200)
-        self.assertEqual((await ww.route(w, "GET", "/status"))[1], {"awake": False})
+        self.assertEqual((await ww.route(w, "POST", "/done"))[0], 200)
+        self.assertEqual((await ww.route(w, "GET", "/status"))[1], {"awake": False, "steam": False})
         self.assertEqual(w.sent, 0)
+
+    async def test_status_reports_steam(self) -> None:
+        async def power(r: asyncio.StreamReader, wr: asyncio.StreamWriter) -> None:
+            await r.readuntil(b"\r\n\r\n")
+            wr.write(b'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{"steam": true}')
+            await wr.drain()
+            wr.close()
+
+        s = await asyncio.start_server(power, "127.0.0.1", 0)
+        self.addCleanup(s.close)
+        w = Fake()
+        w.power_port = port_of(s)
+        self.assertEqual(await ww.route(w, "GET", "/status"), (200, {"awake": True, "steam": True}))
 
     async def test_steam_on_wakes_then_calls(self) -> None:
         w = Fake(after=1)
