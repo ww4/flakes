@@ -290,6 +290,36 @@ class TestThreshold(unittest.TestCase):
         self.assertFalse(d.push)
 
 
+class TestVideoAge(unittest.TestCase):
+    """The 2026-12-26 push: right rule, forecast five days old."""
+
+    NOW = datetime(2026, 9, 7, 12, 0, tzinfo=timezone.utc)
+
+    def ev(self, age, **kw):
+        return rules.evaluate(fields(**kw), drawn=set(), known={1, 2, 3}, today=TODAY,
+                              when=self.NOW, published=self.NOW - age)
+
+    def test_fresh_video_pushes(self):
+        self.assertTrue(self.ev(timedelta(hours=2)).push)
+
+    def test_old_video_is_quiet_even_when_escalating(self):
+        d = self.ev(timedelta(days=5), escalation="up")
+        self.assertFalse(d.push)
+        self.assertIn("120 h old", d.reason)
+
+    def test_decide_passes_the_age_through(self):
+        d = rules.decide(mkcon(), fields(), drawn=set(), known={1, 2, 3}, today=TODAY,
+                         published=datetime.now(timezone.utc) - timedelta(days=2))
+        self.assertFalse(d.push)
+        self.assertIn("h old", d.reason)
+
+    def test_published_wins_and_first_seen_is_the_fallback(self):
+        row = {"published": "2026-12-21T22:22:00+00:00",
+               "first_seen": "2026-12-22T01:35:00+00:00"}
+        self.assertEqual(rules.published_at(row).hour, 22)
+        self.assertEqual(rules.published_at({**row, "published": None}).hour, 1)
+
+
 class TestHazardOrdering(unittest.TestCase):
     """The two titles that actually reached Chris's phone are the test cases."""
 
@@ -384,6 +414,60 @@ class TestRyan(unittest.TestCase):
         for _ in range(ryan.MAX_ATTEMPTS):
             state = ryan.record_failure(self.con, "b", "video unavailable")
         self.assertEqual(state, "failed")
+
+    def test_backoff_never_exceeds_the_cap(self):
+        ryan.sync_listing(self.con, [{"id": "d", "title": "T", "duration": 700}])
+        for _ in range(8):
+            ryan.record_failure(self.con, "d", "HTTP Error 429")
+        later = datetime.now(timezone.utc) + ryan.MAX_BACKOFF + timedelta(minutes=1)
+        self.assertEqual(len(ryan.pending_videos(self.con, when=later)), 1)
+
+    def test_feed_gives_upload_times(self):
+        feed = ('<feed xmlns="http://www.w3.org/2005/Atom"'
+                ' xmlns:yt="http://www.youtube.com/xml/schemas/2015"><entry>'
+                '<yt:videoId>a</yt:videoId><published>2026-12-21T22:22:00+00:00'
+                '</published></entry></feed>')
+        self.assertEqual(ryan.parse_feed(feed), {"a": "2026-12-21T22:22:00+00:00"})
+
+    def test_upload_time_is_filled_in_later_and_then_kept(self):
+        v = {"id": "a", "title": "T", "duration": 700, "published": None}
+        ryan.sync_listing(self.con, [v])
+        for stamp in ("2026-12-21T22:22:00+00:00", None):
+            ryan.sync_listing(self.con, [{**v, "published": stamp}])
+        row = self.con.execute("SELECT published FROM video").fetchone()
+        self.assertEqual(row["published"], "2026-12-21T22:22:00+00:00")
+
+    def test_local_transcription_comes_first(self):
+        with mock.patch.object(ryan, "transcribe_audio", return_value="words"), \
+             mock.patch.object(ryan, "fetch_captions") as captions:
+            self.assertEqual(ryan.fetch_transcript("a", whisper_url="http://x"), "words")
+        captions.assert_not_called()
+
+    def test_captions_are_the_fallback(self):
+        with mock.patch.object(ryan, "transcribe_audio", side_effect=OSError("down")), \
+             mock.patch.object(ryan, "fetch_captions", return_value="caps"):
+            self.assertEqual(ryan.fetch_transcript("a", whisper_url="http://x"), "caps")
+
+    def _transcribe(self, spoken):
+        def run(cmd, **kw):
+            if cmd[0] == "yt-dlp":
+                self.assertIn("language^=en", cmd[cmd.index("-f") + 1])
+                Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "m4a")).touch()
+            else:
+                for i in range(2):
+                    Path(cmd[-1] % i).write_bytes(b"RIFF")
+            return mock.Mock(returncode=0, stderr="", stdout="")
+        with mock.patch("subprocess.run", side_effect=run), \
+             mock.patch.object(ryan, "_whisper", side_effect=spoken):
+            return ryan.transcribe_audio("a", whisper_url="http://x", duration=120)
+
+    def test_chunks_are_joined_in_order(self):
+        text = self._transcribe(["one " * 50, "two\n" * 50])
+        self.assertTrue(text.startswith("one one") and text.endswith("two two"))
+
+    def test_a_dub_or_silence_is_not_accepted_as_a_transcript(self):
+        with self.assertRaisesRegex(RuntimeError, "too short"):
+            self._transcribe(["(speaking in foreign language)"] * 2)
 
     def test_backoff_holds_a_deferred_video_back(self):
         ryan.sync_listing(self.con, [{"id": "c", "title": "T", "duration": 700}])
