@@ -6,13 +6,18 @@ pure function over an extraction plus the current SPC picture, which is the
 only reason it can be tested at all — every interesting decision here is one
 that would otherwise only be observable during an actual storm.
 
-PUSH ONLY WHEN ALL FOUR HOLD:
+PUSH ONLY WHEN ALL FIVE HOLD:
 
   1. the hazard is in the severe class          (not heat, not rain)
   2. the region is inside the northern KY fence
   3. the window starts within 7 days
   4. AND EITHER he escalated against his own previous video on this system,
      OR SPC has not drawn a risk area over the house for those days
+  5. the video is less than a day old
+
+Clause 5 was added 2026-12-26. Transcripts could arrive days late, and nothing
+here noticed: a forecast published on the 21st was pushed on the 26th as
+"within 1 days", because the window's last day had not passed yet.
 
 Clause 4 is the entire point. If SPC already has an Enhanced Risk on Tuesday,
 Layer 1 will tell him and Ryan saying so is redundant noise. The push fires
@@ -65,6 +70,9 @@ MAX_LEAD_DAYS = 7
 # definition, not yet drawn.
 SPC_HORIZON = 3
 PER_SYSTEM_COOLDOWN = timedelta(hours=24)
+# Past this he has usually posted again, and a late forecast reads as a new one.
+# The post still goes to the newsdesk; only the interruption is dropped.
+MAX_VIDEO_AGE = timedelta(hours=24)
 
 
 class Decision:
@@ -121,6 +129,21 @@ def spc_is_ahead(offsets: list[int], drawn: set[int], known: set[int]) -> bool:
     return False
 
 
+def published_at(row: sqlite3.Row) -> datetime | None:
+    """When a video went up, or the first time we saw it if the feed never said.
+
+    first_seen is later than the upload, so the fallback can only make a video
+    look fresher than it is, by at most one polling gap or outage.
+    """
+    for value in (row["published"], row["first_seen"]):
+        try:
+            when = datetime.fromisoformat(value)
+        except (TypeError, ValueError):
+            continue
+        return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    return None
+
+
 def last_push_at(con: sqlite3.Connection, key: str) -> datetime | None:
     row = con.execute(
         "SELECT sent_at FROM push WHERE key = ? ORDER BY sent_at DESC LIMIT 1",
@@ -135,7 +158,8 @@ def last_push_at(con: sqlite3.Connection, key: str) -> datetime | None:
 
 def evaluate(fields: dict, *, drawn: set[int], known: set[int],
              today: date, previous_push: datetime | None = None,
-             when: datetime | None = None) -> Decision:
+             when: datetime | None = None,
+             published: datetime | None = None) -> Decision:
     hazards = set(fields.get("hazards") or [])
     severe = hazards & SEVERE_HAZARDS
     if not severe:
@@ -149,6 +173,12 @@ def evaluate(fields: dict, *, drawn: set[int], known: set[int],
         return Decision(False, "no forecast window, or the window has passed")
     if min(offsets) > MAX_LEAD_DAYS:
         return Decision(False, f"beyond {MAX_LEAD_DAYS} days out")
+
+    if published is not None:
+        age = (when or datetime.now(timezone.utc)) - published
+        if age > MAX_VIDEO_AGE:
+            return Decision(False, f"video is {age.total_seconds() / 3600:.0f} h old,"
+                                   " too late to push")
 
     escalating = fields.get("escalation") == "up"
     ahead = spc_is_ahead(offsets, drawn, known)
@@ -172,12 +202,13 @@ def evaluate(fields: dict, *, drawn: set[int], known: set[int],
 
 
 def decide(con: sqlite3.Connection, fields: dict, *, drawn: set[int],
-           known: set[int], today: date | None = None) -> Decision:
+           known: set[int], today: date | None = None,
+           published: datetime | None = None) -> Decision:
     """evaluate(), with the cooldown looked up from the push log."""
     key = f"ryan:{fields.get('system_id') or 'unknown'}"
     return evaluate(fields, drawn=drawn, known=known,
                     today=today or datetime.now(timezone.utc).date(),
-                    previous_push=last_push_at(con, key))
+                    previous_push=last_push_at(con, key), published=published)
 
 
 def load_fields(row: sqlite3.Row) -> dict:

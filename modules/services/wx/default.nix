@@ -7,7 +7,7 @@
 #   LAYER 1  wx-alerts   NWS api.weather.gov, HIS COORDINATES, every 3 minutes.
 #                        The only layer permitted to pierce quiet hours.
 #   LAYER 2  wx-ryan     Ryan Hall's transcripts -> a `weather` lane in the
-#                        newsdesk. Northern Kentucky. Twice a day.
+#                        newsdesk. Northern Kentucky. Hourly by day.
 #   LAYER 3  wx-ryan     The rule between them: push an ad-hoc ntfy only when
 #                        Ryan is AHEAD of the official SPC outlook, or is
 #                        escalating against his own previous video.
@@ -159,12 +159,22 @@ in
 
     ryanSchedule = lib.mkOption {
       type = lib.types.str;
-      default = "*-*-* 07,15,20:30:00";
+      default = "*-*-* 07..21:30:00";
       description = ''
-        LAYER 2/3. He uploads once or twice a day, typically early afternoon
-        Eastern; these three runs catch the morning's video, the afternoon's,
-        and anything late. Never more often — the caption endpoint returns 429
-        after roughly four pulls.
+        LAYER 2/3. Hourly through the day, ending before quiet hours start at
+        22:00. A run with nothing new is one channel listing and one feed read.
+        This was three runs a day while transcripts came from YouTube's
+        captions, which return 429 after roughly four pulls; that alone put
+        up to five hours between an afternoon upload and the push.
+      '';
+    };
+
+    whisperUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "http://127.0.0.1:${toString config.services.switchboard.whisperPort}";
+      defaultText = lib.literalMD "the switchboard's whisper-server on loopback";
+      description = ''
+        whisper.cpp server that transcribes his audio. Empty means captions only.
       '';
     };
 
@@ -266,6 +276,7 @@ in
       # without the secret, and they must keep running while it is missing.
       environment = commonEnv // {
         HOME = "/home/${cfg.user}";
+        WX_WHISPER_URL = cfg.whisperUrl;
         # Mirrors newsdesk/digest: the interactive claude env, so `claude -p`
         # finds its subscription OAuth credentials rather than an API key.
         # mkForce because NixOS already defines PATH for every unit from the

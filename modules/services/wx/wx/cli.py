@@ -109,6 +109,14 @@ def cmd_ryan(args) -> int:
     except Exception as exc:                      # noqa: BLE001
         print(f"wx: channel listing failed: {exc}", file=sys.stderr)
         return 1
+    try:
+        published = ryan.fetch_published()
+    except Exception as exc:                      # noqa: BLE001
+        # Only the age check needs it, and that falls back to first_seen.
+        print(f"wx: channel feed failed, upload times unknown: {exc}", file=sys.stderr)
+        published = {}
+    for v in videos:
+        v["published"] = published.get(v["id"])
     added = ryan.sync_listing(con, videos)
     print(f"wx: {len(videos)} long-form uploads listed, {added} new")
 
@@ -123,7 +131,6 @@ def cmd_ryan(args) -> int:
     drawn, known = spc.drawn_days(con), spc.known_days(con)
 
     prompt_base = _prompt_path().read_text(encoding="utf-8")
-    titles = {v["id"]: v for v in videos}
 
     # A run that fetched nothing and a run with nothing to fetch are DIFFERENT
     # facts, and exiting 0 for both is how layer 2 sat dead for a day looking
@@ -134,7 +141,9 @@ def cmd_ryan(args) -> int:
     for row in wanted:
         vid = row["id"]
         try:
-            transcript = ryan.fetch_transcript(vid, ytdlp=args.ytdlp)
+            transcript = ryan.fetch_transcript(
+                vid, whisper_url=os.environ.get("WX_WHISPER_URL", ""),
+                duration=row["duration"] or 0, ytdlp=args.ytdlp)
         except Exception as exc:                  # noqa: BLE001
             state = ryan.record_failure(con, vid, str(exc))
             blocked += 1
@@ -144,7 +153,7 @@ def cmd_ryan(args) -> int:
         got += 1
 
         video = {"id": vid, "title": row["title"], "duration": row["duration"],
-                 "published": titles.get(vid, {}).get("published")}
+                 "published": row["published"]}
         prompt = extract.build_prompt(prompt_base, video, transcript,
                                       extract.previous_extractions(con))
         try:
@@ -170,7 +179,8 @@ def cmd_ryan(args) -> int:
                   " ingested", file=sys.stderr)
         print(f"wx: wrote {path.name} ({words} words)")
 
-        decision = rules.decide(con, fields, drawn=drawn, known=known)
+        decision = rules.decide(con, fields, drawn=drawn, known=known,
+                                published=rules.published_at(row))
         print(f"wx: layer 3 -> {'PUSH' if decision.push else 'quiet'}: {decision.reason}")
         if decision.push:
             # Most severe first — a glanced-at notification has to carry the
@@ -190,7 +200,7 @@ def cmd_ryan(args) -> int:
     # line. The dashboard card shows that line and nothing else, so a row
     # without one is a card that cannot say anything useful — and leaving that
     # to a command somebody has to remember is how it stays broken. Bounded to
-    # one because this runs three times a day and a stampede of `claude -p`
+    # one because this runs hourly through the day and a stampede of `claude -p`
     # calls is a worse failure than a card that catches up by tomorrow.
     try:
         filled, _ = _backfill_local(con, prompt_base, claude=args.claude,
