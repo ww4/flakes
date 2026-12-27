@@ -97,8 +97,10 @@ let
        corrupted once by an index-based slice that matched a backticked
        mention in its own preamble.
 
-    Write `title`, `goal`, `next` and `blocked_on` in one or two plain sentences
-    each. Chris reads them on his phone.
+    Chris reads the board on his phone. A closed card shows only the title and
+    one line, so keep `title` under 45 characters and `next` and `blocked_on`
+    under 120: the one thing to do, in plain words. Background, PR lists and
+    history go in the step notes and the log. Shorten any card that is longer.
 
     ⚠️ Do not edit a card you found nothing wrong with. Its "quiet" marker comes
     from the file's modification time.

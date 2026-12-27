@@ -101,19 +101,14 @@ class BoardTest(unittest.TestCase):
         })
         html = self.page()
         self.assertIn("Imperfect Homelab guide", html)
-        self.assertIn('class="pill active"', html)
+        self.assertIn('In progress <span class="n">1</span>', html)
         self.assertIn("Chris&#x27;s real-hardware run", html)
-        self.assertIn("2 of 4 steps", html)
-        self.assertIn("width:50%", html)
-
-    def test_one_step_is_not_pluralised(self):
-        self.write("one.json", {"title": "T", "steps": [{"name": "only", "state": "done"}]})
-        self.assertIn("1 of 1 step<", self.page())
+        self.assertIn(">2/4<", html)
 
     def test_steps_may_be_bare_strings(self):
         self.write("s.json", {"title": "T", "steps": ["one", "two"]})
         html = self.page()
-        self.assertIn("0 of 2 steps", html)
+        self.assertIn(">0/2<", html)
         self.assertIn('class="todo"', html)
 
     def test_log_is_collapsed_newest_first(self):
@@ -124,6 +119,26 @@ class BoardTest(unittest.TestCase):
         html = self.page()
         self.assertIn("Log (2)", html)
         self.assertLess(html.index("shipped"), html.index("started"))
+
+    # ── a closed card is short ──────────────────────────────────────────────
+    def test_detail_is_behind_the_summary(self):
+        self.write("c.json", {
+            "title": "TITLE", "status": "blocked", "blocked_on": "NEEDS",
+            "goal": "GOAL", "steps": [{"name": "STEP", "state": "todo", "note": "NOTE"}],
+        })
+        html = self.page()
+        closed = html.split('<details class="card', 1)[1].split("</summary>")[0]
+        for shown in ("TITLE", "NEEDS", ">0/1<"):
+            self.assertIn(shown, closed)
+        for hidden in ("GOAL", "STEP", "NOTE"):
+            self.assertNotIn(hidden, closed)
+            self.assertIn(hidden, html)
+        self.assertNotIn("<details open", html)
+
+    def test_finished_projects_are_folded_away(self):
+        self.write("d.json", {"title": "OLD WORK", "status": "done"})
+        html = self.page()
+        self.assertLess(html.index('<details class="finished">'), html.index("OLD WORK"))
 
     # ── the quiet marker ────────────────────────────────────────────────────
     def test_active_and_untouched_is_flagged_quiet(self):
@@ -156,7 +171,7 @@ class BoardTest(unittest.TestCase):
             "next": "should not be shown",
         })
         html = self.page()
-        self.assertIn("Blocked on:", html)
+        self.assertIn("Waiting on someone", html)
         self.assertIn("only Chris can mint", html)
         self.assertNotIn("should not be shown", html)
 
