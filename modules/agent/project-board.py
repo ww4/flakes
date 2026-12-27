@@ -39,6 +39,8 @@ STAMP = os.environ.get("PROJECT_BOARD_STAMP", "/var/lib/project-board/reconciled
 # Order is the reading order of the page: what needs Chris, then what is moving,
 # then what is parked, then what is finished.
 STATUSES = ["blocked", "active", "paused", "done"]
+GROUPS = {"blocked": "Waiting on someone", "active": "In progress",
+          "paused": "Paused", "done": "Finished"}
 STEP_STATES = ["done", "doing", "blocked", "todo"]
 
 STYLE = """
@@ -50,7 +52,23 @@ body{max-width:52rem;margin:0 auto;padding:1.2rem 1rem 3rem;
 h1{font-size:1.4rem;margin:0 0 .2em}
 .sub{color:#8a8a8a;font-size:.85em;margin:0 0 1.6em}
 .card{border:1px solid #3a3a3a;border-left:3px solid #555;border-radius:8px;
-      padding:.8em 1em;margin:0 0 1.1em;background:#1f1f1f}
+      margin:0 0 .5em;background:#1f1f1f;overflow-wrap:anywhere}
+.card>summary{padding:.6em .8em;list-style:none;color:inherit}
+.card>summary::-webkit-details-marker{display:none}
+.card>summary:focus-visible{outline:2px solid #6cb6ff;border-radius:8px}
+.card .body{padding:0 .8em .8em;border-top:1px solid #333}
+.card.broken{padding:.8em 1em}
+.top{display:flex;gap:.6em;align-items:baseline}
+.top h3{flex:1;min-width:0;font-size:1rem;margin:0;font-weight:600}
+.top .count{white-space:nowrap}
+.top .count:after{content:" \\25B8"}
+.card[open]>summary .count:after{content:" \\25BE"}
+.line{margin:.15em 0 0;color:#b9b9b9;font-size:.92em;display:-webkit-box;
+      -webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.card[open]>summary .line{display:block}
+.group{font-size:.95rem;margin:1.5em 0 .6em;color:#cfcfcf}
+.group .n{color:#8a8a8a;font-weight:400}
+details.finished>summary{font-weight:600}
 .card.blocked{border-left-color:#d08a28}
 .card.active{border-left-color:#4a90d9}
 .card.paused{border-left-color:#666}
@@ -65,13 +83,7 @@ h1{font-size:1.4rem;margin:0 0 .2em}
 .pill.done{background:#14361b;color:#86d294}
 .quiet{font-size:.72rem;color:#d08a28;border:1px solid #5a4318;border-radius:4px;
        padding:.1em .45em}
-.goal{color:#b9b9b9;margin:.1em 0 .7em}
-.next{margin:.6em 0 .2em;padding:.5em .7em;background:#252525;border-radius:6px}
-.next b{color:#8cc4f5}
-.blockedon{margin:.6em 0 .2em;padding:.5em .7em;background:#2b2314;border-radius:6px}
-.blockedon b{color:#ffc265}
-.bar{height:6px;background:#2e2e2e;border-radius:3px;overflow:hidden;margin:.5em 0 .3em}
-.bar span{display:block;height:100%;background:#4a90d9}
+.goal{color:#b9b9b9;margin:.7em 0}
 .count{font-size:.78em;color:#8a8a8a}
 ul.steps{list-style:none;padding:0;margin:.6em 0 0}
 ul.steps li{padding:.12em 0 .12em 1.4em;position:relative;color:#cfcfcf}
@@ -178,31 +190,33 @@ def render_card(p: dict, now: float) -> str:
     done = sum(1 for s in steps if s["state"] == "done")
     quiet = now - p["_mtime"]
 
-    bits = ['<article class="card %s">' % status]
-    head = ['<h2>', esc(p["title"]), '<span class="pill %s">%s</span>' % (status, status)]
+    # Closed, a card is its title, a step count and ONE line. Everything else is
+    # a tap away: with every card written out in full, 38 of them could not be
+    # read on a phone (Chris, 2026-12-26).
+    bits = ['<details class="card %s"><summary>' % status]
+    head = ['<div class="top"><h3>', esc(p["title"])]
     # The marker exists for exactly one failure: a project that says "active"
     # while nothing has touched it for days. Only "active" can go quiet --
     # paused and done are quiet on purpose, and a blocked project is already
     # flagged with what it needs.
     if status == "active" and quiet > STALE_HOURS * 3600:
-        head.append('<span class="quiet">quiet %s</span>' % esc(ago(quiet)))
-    head.append('</h2>')
+        head.append(' <span class="quiet">quiet %s</span>' % esc(ago(quiet)))
+    head.append('</h3><span class="count">%s</span></div>' % (
+        "%d/%d" % (done, len(steps)) if steps else ""))
     bits.append("".join(head))
+
+    if status == "blocked":
+        line = str(p.get("blocked_on") or "").strip() or "(not recorded — say what it needs)"
+    elif status != "done" and str(p.get("next") or "").strip():
+        line = "Next: %s" % str(p["next"]).strip()
+    else:
+        line = ""
+    if line:
+        bits.append('<p class="line">%s</p>' % esc(line))
+    bits.append('</summary><div class="body">')
 
     if str(p.get("goal", "")).strip():
         bits.append('<p class="goal">%s</p>' % esc(p["goal"]))
-
-    if steps:
-        pct = int(round(100.0 * done / len(steps)))
-        bits.append('<div class="bar"><span style="width:%d%%"></span></div>' % pct)
-        bits.append('<p class="count">%d of %d step%s</p>'
-                    % (done, len(steps), "" if len(steps) == 1 else "s"))
-
-    if status == "blocked":
-        on = str(p.get("blocked_on", "")).strip() or "(not recorded — say what it needs)"
-        bits.append('<p class="blockedon"><b>Blocked on:</b> %s</p>' % esc(on))
-    elif status != "done" and str(p.get("next", "")).strip():
-        bits.append('<p class="next"><b>Next:</b> %s</p>' % esc(p["next"]))
 
     if steps:
         li = []
@@ -239,7 +253,7 @@ def render_card(p: dict, now: float) -> str:
     meta.append("<code>%s</code>" % esc(p["_file"]))
     bits.append('<p class="meta">%s</p>' % " · ".join(meta))
 
-    bits.append("</article>")
+    bits.append("</div></details>")
     return "".join(bits)
 
 
@@ -297,7 +311,17 @@ def render() -> str:
             "<code>%s</code> and this page will list it.</p></div>" % esc(PROJECTS)
         )
 
-    out += [p for p in (render_card(x, now) for x in projects)]
+    for status in STATUSES:
+        cards = [render_card(p, now) for p in projects if p["_status"] == status]
+        if not cards:
+            continue
+        name = '%s <span class="n">%d</span>' % (GROUPS[status], len(cards))
+        if status == "done":
+            out.append('<details class="finished"><summary class="group">%s</summary>' % name)
+            out += cards + ["</details>"]
+        else:
+            out.append('<h2 class="group">%s</h2>' % name)
+            out += cards
     out.append("</body></html>")
     return "".join(out)
 
