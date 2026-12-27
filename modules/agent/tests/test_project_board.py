@@ -50,6 +50,30 @@ class BoardTest(unittest.TestCase):
     def page(self, stale_hours=48):
         return load_module(self.projects, self.web, stale_hours).render()
 
+    # ── when the cards were last checked ────────────────────────────────────
+    def stamped(self, age_hours):
+        stamp = os.path.join(self.tmp.name, "reconciled")
+        if age_hours is not None:
+            open(stamp, "w").close()
+            old = time.time() - age_hours * 3600
+            os.utime(stamp, (old, old))
+        mod = load_module(self.projects, self.web)
+        mod.STAMP = stamp
+        return mod.render()
+
+    def test_recent_check_is_stated_without_a_warning(self):
+        page = self.stamped(5)
+        self.assertIn("Checked against the real work 5h ago", page)
+        self.assertNotIn('class="behind"', page)
+
+    def test_old_check_warns(self):
+        page = self.stamped(24 * 6)
+        self.assertIn('class="behind"', page)
+        self.assertIn("6d ago", page)
+
+    def test_never_checked_warns(self):
+        self.assertIn('class="behind"', self.stamped(None))
+
     # ── the empty state ─────────────────────────────────────────────────────
     def test_empty_directory_says_so(self):
         # A blank page cannot be distinguished from a renderer that died.

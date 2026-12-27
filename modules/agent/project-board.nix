@@ -57,34 +57,53 @@ let
   cfg = config.services.projectBoard;
 
   claude-run = import ./claude-run-pkg.nix { inherit pkgs; };
+  memoryDir = "/home/claude/.claude/projects/-home-claude-nixos-homelab-improvements/memory";
 
-  # The prompt starts from board-sync's findings, not from the 5,900-line board,
-  # so the model spends its tokens on judgement rather than on reading.
+  # The prompt starts from board-sync's findings and from what changed, not from
+  # the whole of open-loops, so the model spends its tokens on judgement.
+  #
+  # ⚠️ OPEN-LOOPS IS NOT WHERE ALL THE WORK IS RECORDED. Until 2026-12-26 this
+  # prompt compared cards with open-loops alone. By then sessions were writing to
+  # one memory file per project, so OpenFumes, the Wallace sleep work, Auction
+  # Watch and a dozen more never had a section, and so never got a card.
   boardReconcilePrompt = pkgs.writeText "board-reconcile.md" ''
-    Reconcile the project board against the `open-loops` memory board, then stop.
+    Bring the project board into line with the real state of the work, then stop.
 
-    `board-sync --apply` has already run and fixed every card STATUS it could
-    derive mechanically. Its report, including sections that look like projects
-    but have no card, is at /tmp/board-sync-report.txt. Read that first.
+    The cards are ~/project-board/projects/*.json. Two inputs are ready for you:
+    - /tmp/board-sync-report.txt: cards waiting on PRs that are no longer open,
+      cards that disagree with `open-loops`, and sections with no card.
+    - /tmp/board-changed-memories.txt: memory files changed in the last 3 days.
+      This is where most project work is recorded now. Read each one that is
+      about a project, and compare it with its card.
+
+    If either file is empty or holds an error, say so in your TLDR. Do not read
+    it as "nothing changed".
 
     Your job is the part a regex cannot do:
 
-    1. **A `next` that is no longer true.** The common case is one naming PRs
-       that have since merged — check with `prs` before believing a card.
-       One card showed three merged PRs as a blocker on Chris for 14 days.
+    1. **A `next` or `blocked_on` that is no longer true.** The common case is
+       one naming PRs that have since merged — check with `prs` before believing
+       a card. A card that needs something from Chris is `blocked`, with
+       `blocked_on` saying what: the page shows `blocked_on` for no other status.
     2. **Steps that disagree with reality.** A card with every step `done` and
        status `active` is the shape that went unnoticed for 13 days.
-    3. **Cards with no section, and sections with no card.** A card with no
-       `loop` pointer is board-only and fine; say so and move on. For a
-       candidate section that is clearly a real project, create the card.
-    4. **Prune `open-loops`.** Move resolved sections below the
+    3. **Projects with no card.** A memory file or section that is clearly a
+       real multi-day project gets a card. A gotcha, a preference or a one-off
+       fix does not. A card with `"loop": null` is board-only and fine.
+    4. **Sundays only: prune `open-loops`.** Move resolved sections below the
        `## 🗄️ RESOLVED` fence. ⚠️ Only a section with NO `⏳` / `OPEN:` /
        `OWED` / `still open` residue — archiving a mixed section hides live
        work. Verify by line-count conservation, not by eye: that file was
        corrupted once by an index-based slice that matched a backticked
        mention in its own preamble.
 
-    ⚠️ Do not invent a `next` you cannot source from the section or a PR state.
+    Write `title`, `goal`, `next` and `blocked_on` in one or two plain sentences
+    each. Chris reads them on his phone.
+
+    ⚠️ Do not edit a card you found nothing wrong with. Its "quiet" marker comes
+    from the file's modification time.
+
+    ⚠️ Do not invent a `next` you cannot source from a memory, a section or a PR.
     A confident wrong value is worse than a stale one, because a stale one
     still shows under the board's own quiet marker.
 
@@ -261,27 +280,49 @@ in
       };
     };
 
-    # Tier 2 — the judgement pass. Weekly, no diff trigger, because none of it
-    # is urgent and all of it is judgement: status drift, a `next` naming merged
-    # PRs, cards with no section, and pruning resolved sections below the fence.
+    # Tier 2 — the judgement pass: a `next` naming merged PRs, projects with no
+    # card, and (Sundays) pruning resolved sections below the fence.
+    #
+    # Daily since 2026-12-26. Weekly could not keep up: about 140 flakes PRs
+    # merged in the five weeks before, so cards were wrong within a day of a run.
+    #
+    # ⚠️ A run that did not happen must be VISIBLE. This unit always exits 0 (a
+    # red unit is not the right alarm for a stale page), and for at least four
+    # runs its report was one line, "env: python3: No such file or directory".
+    # Every run said so in its TLDR, in a journal nobody reads. So a good run
+    # leaves a stamp, and the page says when that was and warns when it is old.
     systemd.services.board-reconcile = {
-      description = "Weekly reconcile of the project board against open-loops";
+      description = "Daily reconcile of the project board with the real work";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       unitConfig.ConditionPathExists = "/home/claude/.local/bin/board-sync";
       serviceConfig = {
         Type = "oneshot";
         User = "claude";
+        StateDirectory = "project-board";
         TimeoutStartSec = "25min";
+        # python3 by store path: it is in neither profile, and an Environment=
+        # PATH replaces the one the systemd `path` option would have built.
+        # ~/.local/bin holds `prs` and `fj`, which the prompt tells it to use.
         Environment = [
-          "PATH=/etc/profiles/per-user/claude/bin:/run/current-system/sw/bin:/usr/bin:/bin"
+          "PATH=${pkgs.python3}/bin:/etc/profiles/per-user/claude/bin:/run/current-system/sw/bin:/usr/bin:/bin:/home/claude/.local/bin"
           "CLAUDE_AUTONOMOUS=1"
         ];
       };
       script = ''
         set -uo pipefail
-        /home/claude/.local/bin/board-sync --candidates > /tmp/board-sync-report.txt 2>&1 || true
         set +o errexit
+        /home/claude/.local/bin/board-sync --candidates --prs > /tmp/board-sync-report.txt 2>&1
+        rc=$?
+        # 1 is "cards need attention", which is the point. Anything else is a
+        # tool that did not run, and must not be stamped as a good pass.
+        tools_ok=1
+        if [ "$rc" -gt 1 ]; then
+          tools_ok=0
+          echo "board-reconcile: board-sync exited $rc — see /tmp/board-sync-report.txt" >&2
+        fi
+        find ${memoryDir} -maxdepth 1 -name '*.md' -mtime -3 -printf '%TY-%Tm-%Td %p\n' \
+          2>&1 | sort -r > /tmp/board-changed-memories.txt
         out="$(${claude-run}/bin/claude-run 20m ${boardReconcilePrompt})"
         rc=$?
         set -o errexit
@@ -293,14 +334,20 @@ in
           exit 0
         fi
         printf '%s\n' "$out" | tail -40
+        if [ "$tools_ok" -eq 1 ] && printf '%s\n' "$out" | grep -q 'TLDR:'; then
+          touch /var/lib/project-board/reconciled
+          ${lib.getExe board} render
+        else
+          echo "board-reconcile: NOT stamped — the page will say so" >&2
+        fi
       '';
     };
 
     systemd.timers.board-reconcile = {
-      description = "Weekly board/open-loops reconcile";
+      description = "Daily project board reconcile";
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        OnCalendar = "Sun 05:30";
+        OnCalendar = "*-*-* 05:30";
         RandomizedDelaySec = "20min";
         Persistent = true;
         Unit = "board-reconcile.service";

@@ -33,6 +33,8 @@ import time
 PROJECTS = os.environ.get("PROJECT_BOARD_PROJECTS", "/home/claude/project-board/projects")
 WEB = os.environ.get("PROJECT_BOARD_WEB", "/var/lib/project-board/web")
 STALE_HOURS = int(os.environ.get("PROJECT_BOARD_STALE_HOURS", "48"))
+# Touched by board-reconcile after a pass that really ran (project-board.nix).
+STAMP = os.environ.get("PROJECT_BOARD_STAMP", "/var/lib/project-board/reconciled")
 
 # Order is the reading order of the page: what needs Chris, then what is moving,
 # then what is parked, then what is finished.
@@ -86,6 +88,7 @@ details{margin:.7em 0 0;font-size:.9em}
 summary{cursor:pointer;color:#8a8a8a}
 details ol{margin:.5em 0 0;padding-left:1.2em;color:#b9b9b9}
 .meta{color:#6f6f6f;font-size:.76em;margin:.8em 0 0}
+.behind{margin:0 0 1.4em;padding:.6em .8em;background:#2b2314;color:#ffc265;border-radius:6px}
 .empty{border:1px dashed #444;border-radius:8px;padding:1.4em;color:#8a8a8a;text-align:center}
 code{background:#2c2c2c;padding:.08em .3em;border-radius:3px;font-size:.9em}
 pre{white-space:pre-wrap;background:#2c2c2c;padding:.5em;border-radius:6px;
@@ -240,6 +243,21 @@ def render_card(p: dict, now: float) -> str:
     return "".join(bits)
 
 
+def freshness(now: float) -> str:
+    """When the cards were last checked against the work, and a warning if that
+    is old. "rendered" moves every hour whatever the cards say, so on its own it
+    made a board that was weeks out of date look current."""
+    try:
+        age = now - os.path.getmtime(STAMP)
+    except OSError:
+        return ('<p class="behind">These cards have not been checked against the '
+                "real work yet, so they may be out of date.</p>")
+    if age > STALE_HOURS * 3600:
+        return ('<p class="behind">These cards were last checked against the real '
+                "work %s ago, so they may be out of date.</p>" % esc(ago(age)))
+    return '<p class="sub">Checked against the real work %s ago.</p>' % esc(ago(age))
+
+
 def render() -> str:
     now = time.time()
     projects, broken = load()
@@ -260,6 +278,7 @@ def render() -> str:
             esc(summary or "nothing tracked"),
             esc(time.strftime("%a %-d %b %Y %-I:%M %p %Z", time.localtime(now))),
         ),
+        freshness(now),
     ]
 
     for name, err in broken:
