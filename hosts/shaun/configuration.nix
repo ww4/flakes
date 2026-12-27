@@ -185,6 +185,13 @@
     (pkgs.google-chrome.override {
       commandLineArgs = "--password-store=basic --wayland-text-input-version=3";
     })
+
+    # The kids' old Windows/DOS learning software (JumpStart, Reading Blaster,
+    # Richard Scarry), run from their CDs. Several titles are 16-bit Windows
+    # programs, which 64-bit Windows 11 could not run at all; Wine can.
+    pkgs.wineWow64Packages.stable
+    pkgs.dosbox-staging
+    pkgs.cdrdao # copies discs that mix data and audio tracks, which an ISO can't hold
   ];
   # Run Chromium-based apps as native Wayland clients under GNOME, not through
   # XWayland. On this touchscreen that gives real touch events (pinch-zoom,
