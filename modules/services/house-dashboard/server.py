@@ -636,7 +636,6 @@ class PastDays:
                 del self.bodies[next(iter(self.bodies))]
             return body
 
-
     def used(self, of: date) -> dict[str, float]:
         if of not in self.energy:
             self.get(of)
