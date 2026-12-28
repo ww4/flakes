@@ -128,6 +128,18 @@ def _inputs(html: str) -> _Inputs:
     return p
 
 
+def shape(v: Any, depth: int = 3) -> str:
+    """What an answer looks like, without what it says: field names, sizes, and
+    digits and letters blanked, so it can go in the log."""
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{k}: {shape(x, depth - 1) if depth else '...'}" for k, x in list(v.items())[:25]) + "}"
+    if isinstance(v, list):
+        return f"[{len(v)} x {shape(v[0], depth - 1) if v and depth else ''}]"
+    if isinstance(v, str):
+        return repr(re.sub(r"[A-Za-z]", "a", re.sub(r"\d", "9", v[:24])) + ("..." if len(v) > 24 else ""))
+    return "null" if v is None else type(v).__name__
+
+
 class Portal:
     def __init__(self) -> None:
         self.http = httpx.Client(timeout=60.0, follow_redirects=True, headers={"User-Agent": UA})
@@ -213,16 +225,37 @@ class Portal:
     def bills(self) -> list[dict[str, Any]]:
         """The portal's bill list, newest first: BillingDate (MM/DD/YY),
         Balance, BillMoYr (YYMM), TotalKwh, MeterReadDate, ..."""
+        # Open the Account History page first, as a browser does. Called straight
+        # after signing in, the list came back empty and without an error on
+        # every run from 2026-12-19 to 12-27; the same request had worked from a
+        # browser that was on this page.
+        r = self.http.get(HISTORY_PAGE, headers={"Referer": USAGE_PAGE})
+        r.raise_for_status()
+        if "CustomerLogin$txtPassword" in r.text:
+            raise PortalError("Account History sent us back to the sign-in page")
+        ids = _inputs(r.text).ids
+        self.keymbr = next((v for k, v in ids.items() if k.lower().endswith("hdnkeymbr") and v), self.keymbr)
+        self.mbrsep = next((v for k, v in ids.items() if k.lower().endswith("hdnmbrsep") and v), self.mbrsep)
         # `date` is the page's "Start Month". 01/2010 returns every bill the
         # account has (back to 2018, 102 on 2026-12-19), not just the last
         # ~37; the PDFs only go back ~23 months, but the list itself carries
-        # each bill's kWh, amount and read date.
-        d = self._history("GetAccountHistory", {
-            "key": self.keymbr, "mbrSep": self.mbrsep,
-            "date": "01/2010", "from": "ledger", "param422": "2", "isPPM": "0",
-        })
-        items = ((d or {}).get("BillHistory") or {}).get("HistoryItems") or []
-        return [i for i in items if re.fullmatch(r"\d\d/\d\d/\d\d", i.get("BillingDate", ""))]
+        # each bill's kWh, amount and read date. This month is what the page
+        # itself asks for, in case the portal stops taking such an old one.
+        d = None
+        for start in ("01/2010", date.today().strftime("%m/%Y")):
+            time.sleep(PACE_SECONDS)
+            d = self._history("GetAccountHistory", {
+                "key": self.keymbr, "mbrSep": self.mbrsep,
+                "date": start, "from": "ledger", "param422": "2", "isPPM": "0",
+            })
+            history = d.get("BillHistory") if isinstance(d, dict) else None
+            items = (history.get("HistoryItems") if isinstance(history, dict) else None) or []
+            found = [{**i, "BillingDate": i["BillingDate"].strip()} for i in items
+                     if re.fullmatch(r"\s*\d\d/\d\d/\d\d\s*", i.get("BillingDate") or "")]
+            if found:
+                return found
+        # An account this old always has bills, so an empty list is a failure.
+        raise PortalError(f"the portal listed no bills; it answered {shape(d)}")
 
     def bill_pdf(self, item: dict[str, Any]) -> bytes:
         saved = self._history("SaveViewBillInfo", {
@@ -500,6 +533,7 @@ def sync_bills(portal: "Portal") -> int:
     added = 0
     time.sleep(PACE_SECONDS)
     items = portal.bills()
+    print(f"owen-usage: the portal lists {len(items)} bill(s)", flush=True)
     save_bill_history(items)
     for item in items:
         iso = _iso(item["BillingDate"])
@@ -571,7 +605,7 @@ def fetch_once() -> None:
             if added:
                 print(f"owen-usage: {added} new bill PDF(s)", flush=True)
         except Exception as e:             # noqa: BLE001 - reported as a metric
-            msg = f"{type(e).__name__}: {e}"[:300]
+            msg = f"{type(e).__name__}: {e}"[:1500]
             with Status.lock:
                 Status.bills_ok, Status.bills_error = 0, msg
             print(f"owen-usage: bill sync failed: {msg}", file=sys.stderr, flush=True)
