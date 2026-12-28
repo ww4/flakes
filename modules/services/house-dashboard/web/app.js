@@ -283,7 +283,7 @@ async function show(d, jump) {
   // the first past day opens at noon; from one day to the next the time stays
   S.at = !d ? null : from && S.at !== null ? Math.min(S.at, N) : S.at !== null ? new Date((S.today.start + S.at * S.today.step) * 1000).getHours() * 12 : Math.round(N / 2);
   heading(); slow(); draw();
-  if (jump) $("plot").scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  if (jump) $("plot").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 $("tonow").onclick = () => openDay(null); addEventListener("popstate", () => show(wanted()));
 

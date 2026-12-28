@@ -33,6 +33,13 @@
     <p class="hint">Drag across the chart to see the house at that time.</p>
   </section>
 
+  <section>
+    <div class="head"><h2>Daily use, last 30 days</h2><p class="sum" id="monthsum"></p></div>
+    <div class="plot month" id="month"></div>
+    <p class="hint" id="monthhint"></p>
+    <ul class="legend"><li><i style="background:var(--day)"></i>This year</li><li><i class="est"></i>Meter not in yet, from the clamps</li><li><i class="tick"></i>Same weekday last year</li></ul>
+  </section>
+
   <div class="cols">
     <section>
       <div class="head"><h2 id="run-h">Running now</h2><button class="chip" id="roomchip" hidden></button></div>
@@ -56,12 +63,6 @@
     </section>
   </div>
 
-  <section>
-    <div class="head"><h2>Daily use, last 30 days</h2><p class="sum" id="monthsum"></p></div>
-    <div class="plot month" id="month"></div>
-    <p class="hint" id="monthhint"></p>
-    <ul class="legend"><li><i style="background:var(--day)"></i>This year</li><li><i class="est"></i>Meter not in yet, from the clamps</li><li><i class="tick"></i>Same weekday last year</li></ul>
-  </section>
   <footer id="foot"></footer>
 </main>
 <div id="tip" class="tip" hidden></div>
