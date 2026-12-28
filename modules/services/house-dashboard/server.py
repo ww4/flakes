@@ -4,6 +4,8 @@
   /api/day    the last 24 h in 5-minute steps, plus energy since midnight;
               with ?date=YYYY-MM-DD, that whole day from midnight to midnight
   /api/month  daily utility kWh from owen-usage, this year and last
+  /api/months the same by calendar month, as far back as the portal goes
+  /api/used   ?month=YYYY-MM: energy by appliance over that month
   /api/lights which lights are on, for Home Assistant (default.nix)
 
 Everything comes from Prometheus (Home Assistant's exporter, scraped every
@@ -426,6 +428,16 @@ MOVED = [
 SCONCES_SINCE = when("2026-12-24T19:48")
 
 
+# The recognized lights that add up to each room's row on the page (scene.js, "lamps").
+ROOM_LIGHTS = {
+    "kitchen_lights": ("sink", "kitchen"), "dining_lights": ("dining",), "laundry_lights": ("laundry",),
+    "mudroom_lights": ("mudroom",), "master_lights": ("bedroom",), "bathroom_lights": ("bathroom", "fan"),
+}
+# The hood and an electric griddle share one outlet. The hood never passes about
+# 220 W; the griddle pulls about 1.5 kW. (app.js has the same line for the live view.)
+GRIDDLE = 400
+
+
 def day(of: date | None = None) -> Json:
     if of:
         start, end = (int(datetime(d.year, d.month, d.day, tzinfo=ZONE).timestamp()) for d in (of, of + timedelta(days=1)))
@@ -463,6 +475,13 @@ def day(of: date | None = None) -> Json:
     for i, share in enumerate(sconces):
         if share > 0.5 and times[i] >= SCONCES_SINCE:
             lit[i]["sconces"] = 3.2
+    if any(lit):
+        for name, lamps in ROOM_LIGHTS.items():
+            watts[name] = [round(sum(on.get(k, 0.0) for k in lamps), 1) for on in lit]
+    outlet = watts.get("oven_outlet_right")
+    if outlet:
+        watts["griddle"] = [None if v is None else v if v > GRIDDLE else 0.0 for v in outlet]
+        outlet[:] = [None if v is None else 0.0 if v > GRIDDLE else v for v in outlet]
     if tree:
         watts["christmas_tree"] = [round(x * TREE_WATTS, 1) for x in tree]
     sun = {short(r["metric"], ""): float(r["value"][1])
@@ -486,43 +505,99 @@ def day(of: date | None = None) -> Json:
     }
 
 
-def month() -> Json:
-    rows = {r["date"]: r for r in fetch(f"{OWEN}/daily.json")}
+def meter() -> dict[date, Json]:
+    return {date.fromisoformat(r["date"]): r for r in fetch(f"{OWEN}/daily.json")}
 
-    def kwh(d: str) -> float | None:
-        r = rows.get(d)
-        # The portal lists the newest day as 0 kWh with no meter reading
-        # until the co-op posts it: that is "not in yet", not a zero day.
-        if not r or r.get("blank") or (r["kwh"] == 0 and r.get("end_reading") is None):
-            return None
-        return r["kwh"]
 
+def posted(r: Json | None) -> float | None:
+    # The portal lists the newest day as 0 kWh with no meter reading until the
+    # co-op posts it: that is "not in yet", not a zero day.
+    if not r or r.get("blank") or (r["kwh"] == 0 and r.get("end_reading") is None):
+        return None
+    return r["kwh"]
+
+
+def by_clamps(first: date) -> dict[date, tuple[float, float]]:
+    """{day: (readings, kWh)} of the whole house from the clamps, up to yesterday."""
     today = datetime.now(ZONE).date()
     midnight = int(datetime(today.year, today.month, today.day, tzinfo=ZONE).timestamp())
 
     def daily(fn: str) -> dict[date, float]:
         """A 24 h window ending at each midnight, by the day it covers."""
         found = prom("query_range", query=f'{fn}(homeassistant_sensor_power_w{{entity="sensor.house_power"}}[1d])',
-                     start=midnight - 30 * 86400, end=midnight, step=86400)
+                     start=midnight - ((today - first).days - 1) * 86400, end=midnight, step=86400)
         return {datetime.fromtimestamp(ts - 43200, ZONE).date(): float(v) for ts, v in (found[0]["values"] if found else [])}
 
     readings, total = daily("count_over_time"), daily("sum_over_time")
+    return {d: (n, total.get(d, 0.0) * 15 / 3.6e6) for d, n in readings.items()}
+
+
+HALF_A_DAY = 2880  # 15 s readings: fewer than this and the day can't be shown
+
+
+def prices() -> Callable[[date], float]:
+    """Dollars per kWh on a day: all-in from the bill that covers it, or RATE
+    while there is no such bill."""
+    bills = []
+    try:
+        for b in fetch(f"{OWEN}/bills.json"):
+            if b.get("from") and b.get("to") and b.get("cents_per_kwh_all_in"):
+                bills.append((date.fromisoformat(b["from"]), date.fromisoformat(b["to"]), b["cents_per_kwh_all_in"] / 100))
+    except (OSError, ValueError) as e:
+        log.info("bills: %r", e)
+    return lambda d: next((c for a, z, c in bills if a < d <= z), RATE)
+
+
+def month() -> Json:
+    rows, today = meter(), datetime.now(ZONE).date()
+    clamps = by_clamps(today - timedelta(days=30))
     days = []
     for i in range(30, 0, -1):
         d = today - timedelta(days=i)
-        r = rows.get(d.isoformat()) or {}
+        n, kwh = clamps.get(d, (0, None))
         days.append({
             "date": d.isoformat(),
-            "kwh": kwh(d.isoformat()),
+            "kwh": posted(rows.get(d)),
             # 364 days back: the same weekday last year.
-            "last_year": kwh((d - timedelta(days=364)).isoformat()),
-            "temp": r.get("temp_avg_f"),
-            # Can that day be replayed (at least half of its 15 s readings), and
-            # what the clamps add up to while the meter's figure isn't in.
-            "detail": readings.get(d, 0) > 2880,
-            "clamps": round(total[d] * 15 / 3.6e6, 1) if d in total else None,
+            "last_year": posted(rows.get(d - timedelta(days=364))),
+            "temp": (rows.get(d) or {}).get("temp_avg_f"),
+            # Can that day be replayed, and what the clamps add up to while the
+            # meter's figure isn't in.
+            "detail": n > HALF_A_DAY,
+            "clamps": None if kwh is None else round(kwh, 1),
         })
     return {"rate": RATE, "days": days}
+
+
+def year_before(d: date) -> date | None:
+    return None if (d.month, d.day) == (2, 29) else d.replace(year=d.year - 1)
+
+
+def months() -> Json:
+    rows, price, today = meter(), prices(), datetime.now(ZONE).date()
+    detail = {d.strftime("%Y-%m") for d, (n, _) in by_clamps(today - timedelta(days=1200)).items() if n > HALF_A_DAY}
+    out: dict[str, Json] = {}
+    for d in sorted(rows):
+        kwh = posted(rows[d])
+        if kwh is None:
+            continue
+        m = out.setdefault(d.strftime("%Y-%m"), {"kwh": 0.0, "cost": 0.0, "days": 0, "last_year": 0.0, "compared": 0})
+        m["kwh"] += kwh
+        m["cost"] += kwh * price(d)
+        m["days"] += 1
+        # Only days both years have, so a month in progress compares fairly.
+        before = year_before(d)
+        was = posted(rows.get(before)) if before else None
+        if was is not None:
+            m["last_year"] += was
+            m["compared"] += 1
+    now = today.strftime("%Y-%m")
+    out.setdefault(now, {"kwh": 0.0, "cost": 0.0, "days": 0, "last_year": 0.0, "compared": 0})
+    return {"months": [{
+        "month": k, "kwh": round(m["kwh"]), "cost": round(m["cost"], 2), "days": m["days"],
+        "last_year": round(m["last_year"]) if m["compared"] >= max(1, m["days"] - 1) else None,
+        "detail": k in detail or k == now,
+    } for k, m in sorted(out.items())]}
 
 
 class Cache:
@@ -547,18 +622,65 @@ class PastDays:
 
     def __init__(self, keep: int = 40) -> None:
         self.keep, self.lock, self.bodies = keep, threading.Lock(), dict[date, bytes]()
+        self.energy: dict[date, dict[str, float]] = {}  # small, so kept for every day
 
     def get(self, of: date) -> bytes:
         with self.lock:
-            body = self.bodies.pop(of, None) or json.dumps(day(of), separators=(",", ":")).encode()
+            body = self.bodies.pop(of, None)
+            if not body:
+                fresh = day(of)
+                self.energy[of] = fresh["today"]
+                body = json.dumps(fresh, separators=(",", ":")).encode()
             self.bodies[of] = body
             if len(self.bodies) > self.keep:
                 del self.bodies[next(iter(self.bodies))]
             return body
 
 
+    def used(self, of: date) -> dict[str, float]:
+        if of not in self.energy:
+            self.get(of)
+        return self.energy[of]
+
+
 PAST = PastDays()
-FEEDS = {"/api/now": Cache(now, 5), "/api/day": Cache(day, 60), "/api/month": Cache(month, 900), "/api/lights": Cache(light_states, 10)}
+
+
+def used(first: date) -> Json:
+    """Energy by appliance over the month starting on `first`, for the days the
+    clamps were in; and what the meter says about the days before that."""
+    today = datetime.now(ZONE).date()
+    past_end = (first + timedelta(days=31)).replace(day=1)
+    measured = sorted(d for d, (n, _) in by_clamps(first).items() if first <= d < past_end and n > HALF_A_DAY)
+    total: dict[str, float] = {}
+    days = [PAST.used(d) for d in measured]
+    if first <= today < past_end:
+        days.append(json.loads(FEEDS["/api/day"].get())["today"])
+        measured.append(today)
+    for energy in days:
+        for name, kwh in energy.items():
+            total[name] = total.get(name, 0.0) + kwh
+    price, rows = prices(), meter()
+    before = [(d, k) for d, r in rows.items() if first <= d < past_end and measured and d < measured[0] and (k := posted(r)) is not None]
+    return {
+        "month": first.strftime("%Y-%m"),
+        "kwh": {k: round(v, 3) for k, v in total.items()},
+        "rate": round(sum(map(price, measured)) / len(measured), 4) if measured else RATE,
+        "from": measured[0].isoformat() if measured else None,
+        "to": measured[-1].isoformat() if measured else None,
+        "before": {"kwh": round(sum(k for _, k in before)), "cost": round(sum(k * price(d) for d, k in before), 2)} if before else None,
+    }
+
+
+def warm() -> None:
+    """Work out this month's days once at startup, so the first look is quick."""
+    try:
+        used(datetime.now(ZONE).date().replace(day=1))
+    except (OSError, RuntimeError, KeyError, ValueError) as e:
+        log.warning("warming up: %r", e)
+
+
+FEEDS = {"/api/now": Cache(now, 5), "/api/day": Cache(day, 60), "/api/month": Cache(month, 900), "/api/months": Cache(months, 900), "/api/lights": Cache(light_states, 10)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -579,7 +701,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         url = urllib.parse.urlsplit(self.path)
-        path, asked = url.path, urllib.parse.parse_qs(url.query).get("date")
+        path, query = url.path, urllib.parse.parse_qs(url.query)
+        asked = query.get("date")
+        if path == "/api/used":
+            try:
+                first = date.fromisoformat(query.get("month", [""])[0] + "-01")
+                if not date(2026, 12, 1) <= first <= datetime.now(ZONE).date():
+                    raise ValueError(first)
+            except ValueError:
+                self.send(400, b'{"error":"month must be YYYY-MM, from 2026-12 on"}', "application/json")
+                return
+            try:
+                self.send(200, json.dumps(used(first), separators=(",", ":")).encode(), "application/json")
+            except (OSError, RuntimeError, KeyError, ValueError) as e:
+                log.error("%s: %r", path, e)
+                self.send(502, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
+            return
         if path in FEEDS:
             try:
                 if path == "/api/day" and asked:
@@ -614,5 +751,6 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     mimetypes.add_type("font/woff2", ".woff2")
     mimetypes.add_type("text/javascript", ".js")
+    threading.Thread(target=warm, daemon=True).start()
     log.info("listening on 127.0.0.1:%d", PORT)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

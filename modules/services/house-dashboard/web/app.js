@@ -7,7 +7,9 @@ const fmtW = w => w >= 1000 ? (w / 1000).toFixed(w >= 9950 ? 1 : 2) + " kW" : Ma
 const money = x => "$" + x.toFixed(2);
 // at: index into the day, or null for live. past: "2026-12-20" while a past day is
 // up (then `at` is never null and `day` holds that day). N: steps in the day.
-const S = { now: null, day: null, month: null, at: null, room: null, past: null };
+const S = { now: null, day: null, month: null, at: null, room: null, past: null, by: "day", of: null, months: null, used: {} };
+// by: what the bars show, "day" or "month". of: the month whose use is listed,
+// "2026-12"; used: { month: its energy by appliance }
 let N = 288;
 const dayName = (d, long) => new Date(d + "T12:00").toLocaleDateString("en-US", { weekday: long ? "long" : "short", month: long ? "long" : "short", day: "numeric" });
 const BY = Object.fromEntries(DEVICES.map(d => [d.id, d]));
@@ -16,11 +18,6 @@ const house3d = window.THREE ? makeScene($("scene"), $("labels"), id => { S.room
 /* the recognized lights as watts per room */
 const LAMPS = DEVICES.filter(d => d.lamps);
 const lampWatts = on => Object.fromEntries(LAMPS.map(d => [d.id, d.lamps.reduce((s, k) => s + ((on || {})[k] || 0), 0)]));
-function lampDay(D) {
-  if (!D.lights || D.watts[LAMPS[0].id]) return; const at = D.lights.map(lampWatts);
-  for (const { id } of LAMPS) { D.watts[id] = at.map(o => o[id]);
-    D.today[id] = at.reduce((s, o, i) => s + (D.start + i * D.step > D.midnight ? o[id] : 0), 0) * D.step / 3.6e6; }
-}
 /* the watts and temps for the moment being shown */
 function moment() {
   if (S.at === null || !S.day) return { t: S.now.t, watts: tidy({ ...S.now.watts, ...lampWatts(S.now.lights) }), temps: S.now.temps, on: S.now.on };
@@ -37,13 +34,9 @@ function tidy(w) {
 const nameList = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
 
 /* The hood and an electric griddle share one outlet. The hood never passes
-   ~220 W; the griddle pulls about 1.5 kW. */
+   ~220 W; the griddle pulls about 1.5 kW. (server.py does this for the replay.) */
 const GRIDDLE = 400;
 function splitOutlet(w) { const x = w.oven_outlet_right; if (x == null) return w; return x > GRIDDLE ? { ...w, griddle: x, oven_outlet_right: 0 } : { ...w, griddle: 0 }; }
-function splitDay(D) { lampDay(D); const a = D.watts.oven_outlet_right; if (!a || D.watts.griddle) return;
-  D.watts.griddle = a.map(x => x === null ? null : x > GRIDDLE ? x : 0); D.watts.oven_outlet_right = a.map(x => x > GRIDDLE ? 0 : x);
-  const kwh = D.watts.griddle.reduce((s, x, i) => s + (D.start + i * D.step > D.midnight ? x || 0 : 0), 0) * D.step / 3.6e6;
-  D.today.griddle = Math.min(kwh, D.today.oven_outlet_right || 0); D.today.oven_outlet_right = (D.today.oven_outlet_right || 0) - D.today.griddle; }
 
 let shown = 0, tween;
 function countTo(w) {
@@ -104,9 +97,10 @@ function draw() {
   if (w.house != null) $("say").textContent = top.length ? "Mostly the " + nameList(top.map(d => d.name[0].toLowerCase() + d.name.slice(1))) + "." : "Only the small always-on things.";
   const rate = S.day ? S.day.rate : 0.124, facts = [["Costing", money(H / 1000 * rate) + "/h"]];
   if (m.temps.outdoors != null) facts.push(["Outside", Math.round(m.temps.outdoors) + "°"]);
-  if (S.past) facts.push(["That day", (S.day.today.house || 0).toFixed(1) + " kWh"]);
-  if (S.day && live) facts.push(["Today", (S.day.today.house || 0).toFixed(1) + " kWh"]);
-  $("facts").innerHTML = facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
+  const spent = () => [(S.day.today.house || 0).toFixed(1) + " kWh", money((S.day.today.house || 0) * rate)];
+  if (S.past) facts.push(["That day", ...spent()]);
+  if (S.day && live) facts.push(["Today", ...spent()]);
+  $("facts").innerHTML = facts.map(([a, ...b]) => `<div><dt>${a}</dt>${b.map(x => `<dd>${x}</dd>`).join("")}</div>`).join("");
 
   const d = daylight(m.t); $("stage").style.setProperty("--sky1", mix([8, 12, 24], [58, 86, 128], d)); $("stage").style.setProperty("--sky2", mix([24, 36, 62], [92, 112, 142], d));
   if (house3d) {
@@ -186,15 +180,17 @@ function scrubTo(i) { i = Math.max(0, Math.min(N, i)); S.at = i >= N && !S.past 
 
 /* ---- today ---- */
 function today() {
-  const T = S.day.today, house = T.house || 0;
+  const u = S.by === "month" && S.used[S.of]; if (S.by === "month" && !u) return;
+  const T = u ? u.kwh : S.day.today, house = T.house || 0, rate = u ? u.rate : S.day.rate, most = u ? 15 : 9;
   let rows = DEVICES.filter(d => d.id !== "unmonitored").map(d => [d.name, T[d.id] || 0, d.group]);
   rows.push(["Everything else", Math.max(0, house - rows.reduce((s, r) => s + r[1], 0)), "rest"]);
-  rows.sort((a, b) => b[1] - a[1]); const small = rows.slice(9); rows = rows.slice(0, 9).filter(r => r[1] > 0.005);
+  rows.sort((a, b) => b[1] - a[1]); const small = rows.slice(most); rows = rows.slice(0, most).filter(r => r[1] > 0.005);
   const rest = small.reduce((s, r) => s + r[1], 0); if (rest > 0.005) rows.push([small.filter(r => r[1] > 0.005).length + " smaller things", rest, "rest"]);
   const M = Math.max(...rows.map(r => r[1]), 0.01);
-  $("todaysum").textContent = `${house.toFixed(1)} kWh, ${money(house * S.day.rate)}`;
-  $("today-h").textContent = S.past ? "Used " + dayName(S.past) : "Used today";
-  $("today").innerHTML = rows.map(([n, k, g]) => `<li><em>${n}</em><strong>${k.toFixed(k < 1 ? 2 : 1)} kWh</strong><span>${money(k * S.day.rate)}</span><u style="width:${(k / M * 100).toFixed(1)}%;background:${GROUPS[g][1]}"></u></li>`).join("");
+  $("todaysum").textContent = `${u ? Math.round(house) : house.toFixed(1)} kWh, ${money(house * rate)}`;
+  $("today-h").textContent = u ? (S.of === thisMonth() ? "Used this month" : "Used in " + monthName(S.of)) : S.past ? "Used " + dayName(S.past) : "Used today";
+  $("usednote").textContent = u && u.before ? `Measured by appliance since ${dayName(u.from)}. The days of the month before that used ${u.before.kwh} kWh, about ${money(u.before.cost)}.` : "";
+  $("today").innerHTML = rows.map(([n, k, g]) => `<li><em>${n}</em><strong>${k.toFixed(k < 1 ? 2 : 1)} kWh</strong><span>${money(k * rate)}</span><u style="width:${(k / M * 100).toFixed(1)}%;background:${GROUPS[g][1]}"></u></li>`).join("");
 }
 
 /* ---- temperatures ---- */
@@ -232,8 +228,50 @@ function cold() {
     return `<li><p><em>${d.name}${t ? ` <b>${t.toFixed(0)}°</b>` : ""}</em><span class="${last < 0 ? "warn" : ""}">${ago}, on ${Math.round(n / seen * 100)}% of the day</span></p><svg viewBox="0 0 ${N + 1} 22" preserveAspectRatio="none" role="img" aria-label="${d.name} compressor runs over 24 hours"><rect width="${N + 1}" height="22" fill="${css("--panel")}"/><g fill="${c}">${marks}</g></svg></li>`; }).join("");
 }
 
-/* ---- month ---- */
+/* ---- the bars: 30 days, or every month there is ---- */
+const thisMonth = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }).slice(0, 7);
+const monthName = (m, short) => new Date(m + "-15T12:00").toLocaleDateString("en-US", { month: short ? "short" : "long", ...(short || m.slice(0, 4) !== thisMonth().slice(0, 4) ? { year: "numeric" } : {}) });
+function bars() {
+  const m = S.by === "month"; $("by-day").setAttribute("aria-pressed", !m); $("by-month").setAttribute("aria-pressed", m); $("est").hidden = m;
+  $("barsay").textContent = m ? "Each month" : "This year"; $("ticksay").textContent = m ? "Same month the year before" : "Same weekday last year";
+  if (m) byMonth(); else month();
+}
+function byMonth() {
+  if (!S.months) return;
+  const el = $("month"), D = S.months.months, w = el.clientWidth, h = el.clientHeight; if (!w) return;
+  const M = Math.max(...D.map(d => Math.max(d.kwh, d.last_year || 0)), 100), st = niceMax(M, [250, 500, 1000]), bw = (w - 46) / D.length, y = v => h - 22 - v / M * (h - 34), now = thisMonth();
+  let s = `<svg viewBox="0 0 ${w} ${h}">`; for (let v = 0; v <= M; v += st) s += `<line class="grid" x1="42" x2="${w}" y1="${y(v)}" y2="${y(v)}"/><text x="35" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  D.forEach((d, i) => { const x = 44 + i * bw, bb = Math.max(3, bw - (w < 560 ? 2 : 4)), up = d.month === S.of, t = y(d.kwh), r = Math.min(4, bb / 2, (h - 22 - t) / 2), mo = +d.month.slice(5);
+    if (up) s += `<rect x="${x - 2}" y="4" width="${bb + 4}" height="${h - 4}" rx="5" fill="${css("--ink")}" fill-opacity=".13"/>`;
+    if (d.kwh) s += `<path d="M${x},${h - 22}V${t + r}q0,${-r} ${r},${-r}h${bb - 2 * r}q${r},0 ${r},${r}V${h - 22}Z" fill="${css(up ? "--lamp" : "--day")}"/>`;
+    if (d.last_year) s += `<line x1="${x - 1}" x2="${x + bb + 1}" y1="${y(d.last_year)}" y2="${y(d.last_year)}" stroke="${css("--ink")}" stroke-width="2"/>`;
+    if (mo === 1 || (w < 560 ? mo === 7 : mo % 3 === 1)) s += `<text x="${x + bb / 2}" y="${h - 5}" text-anchor="middle"${mo === 1 ? ' class="v"' : ""}>${mo === 1 ? d.month.slice(0, 4) : new Date(d.month + "-15T12:00").toLocaleDateString("en-US", { month: "short" })}</text>`;
+    if (d.detail) s += `<rect class="go" x="${x - 2}" y="0" width="${bw}" height="${h}" fill="transparent"/>`; });
+  el.innerHTML = s + "</svg>";
+  $("month-h").textContent = `Monthly use, last ${D.length} months`;
+  const Y = D.filter(d => d.month.slice(0, 4) === now.slice(0, 4)), sum = (k, a) => a.reduce((q, d) => q + (d[k] || 0), 0), was = sum("last_year", Y), diff = Math.round((sum("kwh", Y.filter(d => d.last_year)) / was - 1) * 100);
+  $("monthsum").textContent = `${now.slice(0, 4)} so far: ${sum("kwh", Y).toLocaleString()} kWh, about $${Math.round(sum("cost", Y)).toLocaleString()}.` + (was ? ` ${Math.abs(diff)}% ${diff >= 0 ? "more" : "less"} than the same days last year.` : "");
+  const first = D.find(d => d.detail); $("monthhint").textContent = first ? `Pick a month to see it by appliance. Those readings start in ${monthName(first.month, true)}.` : "";
+  const at = e => { const r = el.getBoundingClientRect(); return D[Math.floor((e.clientX - r.left - 42) / bw)]; };
+  el.onclick = e => { const d = at(e); if (d && d.detail) showMonth(d.month); };
+  el.onpointermove = e => { const d = at(e); if (!d) { $("tip").hidden = true; return; }
+    tip(e, `<b>${monthName(d.month, true)}</b><br>${d.kwh.toLocaleString()} kWh, about ${money(d.cost)}${d.month === now ? `<br>So far, ${d.days} days posted` : ""}${d.last_year ? `<br>The year before ${d.last_year.toLocaleString()} kWh` : ""}${d.detail ? "" : "<br>No readings by appliance"}`); };
+  el.onpointerleave = () => { $("tip").hidden = true; };
+}
+async function showMonth(m) {
+  const list = $("today").closest("section"); S.by = "month"; S.of = m; bars(); if (S.used[m] && S.day) today(); else list.classList.add("busy");
+  try {
+    const ask = async p => { const r = await fetch("api/" + p, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error(p + " " + r.status); return r.json(); };
+    const [all, used] = await Promise.all([S.months || ask("months"), ask("used?month=" + m)]);
+    S.months = all; S.used[m] = used;
+  } catch (e) { console.error(e); if (!S.used[m]) { byDay(); $("monthhint").textContent = "Couldn't load the months. Try again in a moment."; } }
+  list.classList.remove("busy"); if (S.by === "month") { bars(); if (S.day) today(); }
+}
+function byDay() { S.by = "day"; bars(); if (S.day) today(); }
+$("by-day").onclick = byDay; $("by-month").onclick = () => showMonth(S.of || thisMonth());
+
 function month() {
+  if (!S.month) return;
   const el = $("month"), D = S.month.days, w = el.clientWidth, h = el.clientHeight; if (!w) return;
   const M = Math.max(...D.map(d => Math.max(d.kwh || d.clamps || 0, d.last_year || 0)), 10), st = niceMax(M, [5, 10, 20, 25, 50, 100]), bw = (w - 38) / D.length, y = v => h - 22 - v / M * (h - 34);
   let s = `<svg viewBox="0 0 ${w} ${h}">`; for (let v = 0; v <= M; v += st) s += `<line class="grid" x1="34" x2="${w}" y1="${y(v)}" y2="${y(v)}"/><text x="27" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
@@ -249,6 +287,7 @@ function month() {
   const dayAt = e => { const r = el.getBoundingClientRect(); return D[Math.floor((e.clientX - r.left - 34) / bw)]; };
   el.onclick = e => { const d = dayAt(e); if (d && d.detail) openDay(d.date === S.past ? null : d.date, true); };
   const both = D.filter(d => d.kwh !== null && d.last_year !== null), a = both.reduce((q, d) => q + d.kwh, 0), b = both.reduce((q, d) => q + d.last_year, 0);
+  $("month-h").textContent = "Daily use, last 30 days";
   $("monthsum").textContent = both.length ? `${Math.round(a)} kWh, about ${money(a * S.month.rate)}. ${Math.abs(Math.round((a / b - 1) * 100))}% ${a >= b ? "more" : "less"} than last year.` : "";
   el.onpointermove = e => { const d = dayAt(e); if (!d) { $("tip").hidden = true; return; }
     tip(e, `<b>${new Date(d.date + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b><br>${d.kwh === null ? (d.detail ? `${d.clamps} kWh by the clamps, the meter isn't in yet` : "Not posted yet") : d.kwh + " kWh, " + money(d.kwh * S.month.rate)}<br>Last year ${d.last_year === null ? "no reading" : d.last_year + " kWh"}${d.temp != null ? `<br>Average ${d.temp}° outside` : ""}${d.detail ? "" : "<br>No readings by circuit"}`); };
@@ -256,8 +295,8 @@ function month() {
 }
 
 $("legend").innerHTML = Object.values(GROUPS).map(([n, c]) => `<li><i style="background:${c}"></i>${n}</li>`).join("");
-const slow = () => { if (S.day) { scrubber(); today(); temps(); if (S.now) cold(); } if (S.month) month(); };
-const get = async k => { const r = await fetch("api/" + k, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(k + " " + r.status); const j = await r.json(); if (k === "day") { splitDay(j); S.today = j; if (S.past) return; N = 288; } S[k] = j; };
+const slow = () => { if (S.day) { scrubber(); today(); temps(); if (S.now) cold(); } if (S.month || S.months) bars(); };
+const get = async k => { const r = await fetch("api/" + k, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(k + " " + r.status); const j = await r.json(); if (k === "day") { S.today = j; if (S.past) return; N = 288; } S[k] = j; };
 $("foot").textContent = `Dollar figures use one all-in rate of ${((SNAP ? SNAP.day.rate : 0.124) * 100).toFixed(1)}¢ per kWh. Daily use comes from the Owen Electric meter and runs a day or two behind. Appliances that share a clamp are split by their signature, so those figures are close, not exact.`;
 
 /* ---- another day ----
@@ -274,11 +313,12 @@ async function show(d, jump) {
   const busy = on => { for (const q of [".scrub", ".cols"]) document.querySelector(q).classList.toggle("busy", on); };
   if (d && !KEPT[d]) {
     busy(true);
-    try { const r = await fetch("api/day?date=" + d, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error("day " + r.status); const j = await r.json(); if (j.watts.house) { splitDay(j); KEPT[d] = j; } } catch (e) { console.error(e); }
+    try { const r = await fetch("api/day?date=" + d, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error("day " + r.status); const j = await r.json(); if (j.watts.house) { KEPT[d] = j; } } catch (e) { console.error(e); }
     busy(false);
     if (wanted() !== d) return; // clicked on meanwhile
     if (!KEPT[d]) { $("scrub-h").textContent = "Couldn't load " + dayName(d); setTimeout(heading, 4000); history.replaceState(null, "", location.pathname + location.search + (S.past ? "#" + S.past : "")); return; }
   }
+  if (d) S.by = "day"; // a day was asked for: list that day's use
   const from = S.past; S.past = d; S.day = d ? KEPT[d] : S.today; N = S.day ? S.day.watts.house.length - 1 : 288;
   // the first past day opens at noon; from one day to the next the time stays
   S.at = !d ? null : from && S.at !== null ? Math.min(S.at, N) : S.at !== null ? new Date((S.today.start + S.at * S.today.step) * 1000).getHours() * 12 : Math.round(N / 2);
@@ -288,7 +328,7 @@ async function show(d, jump) {
 $("tonow").onclick = () => openDay(null); addEventListener("popstate", () => show(wanted()));
 
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(slow, 120); });
-if (SNAP) { Object.assign(S, SNAP); splitDay(S.day); S.today = S.day; heading(); slow(); draw(); }
+if (SNAP) { Object.assign(S, SNAP); S.today = S.day; heading(); slow(); draw(); }
 else {
   const tick = async (k, after) => { if (document.hidden) return; try { await get(k); after(); } catch (e) { console.error(e); if (!S.now) $("when").textContent = "Can't reach the house data. Retrying."; draw(); } };
   const all = () => { tick("now", () => { draw(); if (S.day) cold(); }); tick("day", () => { slow(); draw(); }); tick("month", () => { heading(); slow(); }); };
