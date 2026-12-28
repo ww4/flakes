@@ -1,8 +1,9 @@
-# Tandoor frontend patches (gromit-only). Two of them, both applied to the
+# Tandoor frontend patches (gromit-only). Three of them, all applied to the
 # compiled Vue bundle at build time:
 #
 #   1. ingredient notes inline, not hidden behind a comment bubble
 #   2. auto-refresh an open recipe when it changes on the server
+#   3. scaled amounts in kitchen measures, and scalable numbers in notes
 #
 # They share one module because each has to override
 # services.tandoor-recipes.package, and two modules setting it would
@@ -43,16 +44,34 @@
 # The snippet is plain ES5 that touches nothing inside Tandoor, so unlike
 # patch 1 it is not at risk from minified identifiers being renamed.
 #
+# --- 3. kitchen measures -----------------------------------------------
+#
+# Tandoor scales the number and keeps the unit, so 2 tbsp doubled reads
+# "4 tbsp". ./tandoor-kitchen-units.js shows 1/4 cup instead, but only when
+# the scaled amount is exactly one measure: 6 tbsp stays 6 tbsp, since
+# 1/4 cup + 2 tbsp dirties two. tsp/tbsp/cup only, display only (shopping
+# list and stored recipe keep their units), and never at 1x.
+#
+# It also scales numbers in ingredient notes marked {{ scale(2) }}, the tag
+# Tandoor already supports in step text. Unmarked numbers never change: a
+# "15 oz can" is still 15 oz in a double batch.
+#
+# Must run after patch 1, whose note span it rewrites. Tests run in the build.
+#
 # The service module lives in homelab-modules (hm.tandoor) and leaves
 # `package` at its default, so this override needs no mkForce.
 { pkgs, ... }:
 
 let
   frontend = pkgs.tandoor-recipes.frontend.overrideAttrs (old: {
-    nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.python3 ];
+    nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.python3 pkgs.nodejs ];
     postInstall = (old.postInstall or "") + ''
       python3 ${./tandoor-inline-notes.py} "$out"
       python3 ${./tandoor-auto-refresh.py} "$out" ${./tandoor-auto-refresh.js}
+      node ${./tandoor-kitchen-units.test.js} ${./tandoor-kitchen-units.js}
+      python3 ${./tandoor-kitchen-units.py} "$out" ${./tandoor-kitchen-units.js}
+      cp "$out"/assets/IngredientsTable-*.js "$TMPDIR/table.mjs"
+      node --check "$TMPDIR/table.mjs"
     '';
   });
 in

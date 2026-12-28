@@ -146,7 +146,7 @@ async def get(settings: Settings, recipe_id: int) -> Recipe:
                 amount=float(ing.get("amount") or 0),
                 unit=((ing.get("unit") or {}).get("name") or "").strip(),
                 food=((ing.get("food") or {}).get("name") or "").strip(),
-                note=(ing.get("note") or "").strip(),
+                note=_untag(ing.get("note") or "").strip(),
             ))
         text = _clean(step.get("instruction") or "")
         if text:
@@ -259,7 +259,14 @@ def search_index(entries: list[Entry], query: str, *, by_ingredient: bool = Fals
 
 # ---------------------------------------------------------------- phrasing
 
+def _untag(text: str) -> str:
+    """'{{ scale(1.5) }} to {{ scale(2) }} lb' -> '1.5 to 2 lb'. The web page scales
+    these with the servings; the phone reads the recipe as written."""
+    return re.sub(r"\{\{\s*scale\(\s*([\d.]+)\s*\)\s*\}\}", lambda m: f"{float(m[1]):g}", text)
+
+
 def _clean(text: str) -> str:
+    text = _untag(text)
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)          # markdown images
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://\S+", "", text)

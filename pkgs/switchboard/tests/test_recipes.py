@@ -185,3 +185,8 @@ def test_hits_text_counts_beyond_the_five_read() -> None:
     hits = [recipes.Hit(i, f"R{i}", True) for i in range(1, 6)]
     assert recipes.hits_text(hits, "cumin", total=12).startswith("12 recipes with cumin in the ingredients, the first 5. 1: R1.")
     assert recipes.hits_text(hits, "cumin", total=5).startswith("5 recipes with cumin in the ingredients. 1: R1.")
+
+
+def test_scale_tags_are_read_as_plain_numbers() -> None:
+    assert recipes._untag("bite-size; {{ scale(1.5) }} to {{ scale(2) }} lb") == "bite-size; 1.5 to 2 lb"
+    assert recipes._clean("Add {{scale(4)}} cups of **water**.") == "Add 4 cups of water."
