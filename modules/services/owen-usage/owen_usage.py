@@ -212,7 +212,8 @@ class Portal:
     def _history(self, method: str, body: dict[str, str]) -> Any:
         if method not in HISTORY_METHODS:
             raise PortalError(f"refusing to call {method}: not in HISTORY_METHODS")
-        payload = json.dumps(body).replace('"', "'")
+        # Byte for byte what the page sends: single quotes, no spaces.
+        payload = json.dumps(body, separators=(",", ":")).replace('"', "'")
         r = self.http.post(f"{HISTORY_API}/{method}", content=payload, headers={
             "Content-Type": "application/json; charset=utf-8",
             "X-Requested-With": "XMLHttpRequest",
