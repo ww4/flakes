@@ -297,7 +297,7 @@ function month() {
 $("legend").innerHTML = Object.values(GROUPS).map(([n, c]) => `<li><i style="background:${c}"></i>${n}</li>`).join("");
 const slow = () => { if (S.day) { scrubber(); today(); temps(); if (S.now) cold(); } if (S.month || S.months) bars(); };
 const get = async k => { const r = await fetch("api/" + k, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(k + " " + r.status); const j = await r.json(); if (k === "day") { S.today = j; if (S.past) return; N = 288; } S[k] = j; };
-$("foot").textContent = `Dollar figures use one all-in rate of ${((SNAP ? SNAP.day.rate : 0.124) * 100).toFixed(1)}¢ per kWh. Daily use comes from the Owen Electric meter and runs a day or two behind. Appliances that share a clamp are split by their signature, so those figures are close, not exact.`;
+$("foot").textContent = `Dollar figures use one all-in rate of ${((SNAP ? SNAP.day.rate : 0.124) * 100).toFixed(1)}¢ per kWh, except in the monthly view, which uses the actual bill for the days a bill covers. Daily use comes from the Owen Electric meter and runs a day or two behind. Appliances that share a clamp are split by their signature, so those figures are close, not exact.`;
 
 /* ---- another day ----
    The address carries the day (#2026-12-20), so Back works and it can be shared. */
