@@ -1,7 +1,8 @@
 """house-dashboard: the page and its three read-only JSON feeds.
 
   /api/now    the latest watts, temperatures and states
-  /api/day    the last 24 h in 5-minute steps, plus energy since midnight
+  /api/day    the last 24 h in 5-minute steps, plus energy since midnight;
+              with ?date=YYYY-MM-DD, that whole day from midnight to midnight
   /api/month  daily utility kWh from owen-usage, this year and last
   /api/lights which lights are on, for Home Assistant (default.nix)
 
@@ -24,7 +25,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -324,8 +325,8 @@ def steady(entity: str, tell: Callable[[float], bool | None], start: int, end: i
     return out
 
 
-def tree_season() -> bool:
-    d = datetime.now(ZONE)
+def tree_season(t: float) -> bool:
+    d = datetime.fromtimestamp(t, ZONE)
     return (d.month, d.day) >= (11, 25) or (d.month, d.day) <= (1, 10)
 
 
@@ -348,24 +349,24 @@ STEADY: dict[str, tuple[str, Callable[[float], bool | None]]] = {
 
 
 def steady_now(t: int, key: str) -> bool | None:
-    if key == "tree" and not tree_season():
+    if key == "tree" and not tree_season(t):
         return None
     seen = steady(*STEADY[key], t - 14400, t)
     return seen[-1][2] if seen and t - seen[-1][1] < 120 else None
 
 
 def steady_by_step(start: int, end: int, step: int, key: str) -> list[float]:
-    """Share of each step that it was on."""
+    """Share of each step that it was on; empty if that wasn't measured then."""
     out = [0.0] * ((end - start) // step + 1)
-    if key == "tree" and not tree_season():
-        return out
-    runs = steady(*STEADY[key], start, end)
+    runs = [] if key == "tree" and not tree_season(start) else steady(*STEADY[key], start, end)
+    if not runs:
+        return []
     for a, z, on in runs:
         if on:
             for i in range(max(0, (a - start) // step), min(len(out) - 1, (z - start) // step) + 1):
                 out[i] += max(0, min(z + 15, start + (i + 1) * step) - max(a, start + i * step)) / step
-    if runs:  # the last step has only just begun: what is on now, not a sliver of it
-        out[-1] = 1.0 if runs[-1][2] else 0.0
+    # the last step has only just begun: what is on now, not a sliver of it
+    out[-1] = 1.0 if runs[-1][2] else 0.0
     return [min(1.0, x) for x in out]
 
 
@@ -410,10 +411,31 @@ def now() -> Json:
     }
 
 
-def day() -> Json:
-    end = int(time.time()) // STEP * STEP
-    start = end - 86400
-    n = 86400 // STEP + 1
+def when(text: str) -> float:
+    return datetime.fromisoformat(text).replace(tzinfo=ZONE).timestamp()
+
+
+# Clamps that measured something else before: (old name, from, until, what it was).
+MOVED = [
+    ("spare_clamp", when("2026-12-12T23:50"), when("2026-12-13T18:53"), "camper"),
+    ("camper", when("2026-12-14T21:00"), when("2026-12-20T09:33"), "camper"),
+    ("camper", when("2026-12-20T09:35"), when("2026-12-24T14:00"), "garage_heat_tape"),
+]
+# The line between sconces on and off (see STEADY) only holds since a VCR on the
+# same clamp was unplugged.
+SCONCES_SINCE = when("2026-12-24T19:48")
+
+
+def day(of: date | None = None) -> Json:
+    if of:
+        start, end = (int(datetime(d.year, d.month, d.day, tzinfo=ZONE).timestamp()) for d in (of, of + timedelta(days=1)))
+        midnight = float(start)
+    else:
+        end = int(time.time()) // STEP * STEP
+        start = end - 86400
+        midnight = datetime.now(ZONE).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    n = (end - start) // STEP + 1  # 289, except on the two days the clocks change
+    times = [start + i * STEP for i in range(n)]
 
     def series(query: str, suffix: str, conv: Callable[[str], float]) -> dict[str, list[float | None]]:
         out: dict[str, list[float | None]] = {}
@@ -424,38 +446,43 @@ def day() -> Json:
             out[short(r["metric"], suffix)] = row
         return out
 
-    midnight = datetime.now(ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
-    since = max(60, int(time.time() - midnight.timestamp()))
-    energy = {short(r["metric"], "_energy"): round(float(r["value"][1]), 3)
-              for r in prom("query", query=f'increase(homeassistant_sensor_energy_kwh{{entity=~".+_energy"}}[{since}s])')}
+    # The mean of each 5-minute bucket, so short loads (kettle, toaster) keep
+    # their true energy instead of being hit or missed.
     watts = series(f"avg_over_time({POWER}[{STEP}s])", "_power", lambda v: round(float(v), 1))
     for name, row in watts.items():
-        # A clamp on backwards reads negative, and its energy counter runs down,
-        # which increase() takes for resets (4,583 kWh of hot water on
-        # 2026-12-24). Right the sign and add the energy up from the watts.
-        if name in energy and any(v is not None and v < -20 for v in row):
+        # A clamp on backwards read negative until 2026-12-24.
+        if name != "unmonitored" and not name.endswith("_unexplained") and any(v is not None and v < -20 for v in row):
             row[:] = [None if v is None else abs(v) for v in row]
-            energy[name] = round(sum(v or 0 for i, v in enumerate(row) if start + i * STEP > midnight.timestamp()) * STEP / 3.6e6, 3)
+    was = {name: watts.pop(name) for name in ("camper",) if name in watts}
+    for name, since, until, what in MOVED:
+        old = was.get(name) or watts.get(name)
+        if old and start < until and end > since:
+            row = watts.setdefault(what, [None] * n)
+            row[:] = [o if o is not None and since <= t < until else v for t, o, v in zip(times, old, row)]
     lit, sconces, tree = lights_by_step(start, end, STEP), steady_by_step(start, end, STEP, "sconces"), steady_by_step(start, end, STEP, "tree")
     for i, share in enumerate(sconces):
-        if share > 0.5:
+        if share > 0.5 and times[i] >= SCONCES_SINCE:
             lit[i]["sconces"] = 3.2
-    energy["christmas_tree"] = round(sum(x for i, x in enumerate(tree) if start + i * STEP >= midnight.timestamp()) * TREE_WATTS * STEP / 3.6e6, 3)
+    if tree:
+        watts["christmas_tree"] = [round(x * TREE_WATTS, 1) for x in tree]
+    sun = {short(r["metric"], ""): float(r["value"][1])
+           for r in prom("query", query='homeassistant_sensor_timestamp_seconds{entity=~"sensor.sun_next_(rising|setting)"}', time=start)}
     return {
         "start": start,
         "step": STEP,
-        "midnight": midnight.timestamp(),
+        "midnight": midnight,
         "rate": RATE,
-        # The mean of each 5-minute bucket, so short loads (kettle, toaster)
-        # keep their true energy instead of being hit or missed.
-        "watts": {**watts,
-                  "christmas_tree": [round(x * TREE_WATTS, 1) for x in tree]},
+        "watts": watts,
         "temps": series(TEMP, "_thermometer_temperature", fahrenheit),
         "stove": stove(start, end, STEP),
-        "lights": lit,
+        "lights": lit if any(lit) else None,  # None: no clamp on the lights yet
         "cooling": next(iter(series(MODE.replace("}", ',mode="cool"}'), "", float).values()), None),
         "stereo": next(iter(series('homeassistant_binary_sensor_state{entity="binary_sensor.stereo_on"}', "", float).values()), None),
-        "today": energy,
+        # Added up from the watts. increase() on Home Assistant's energy counters
+        # takes any dip for a reset: 779 kWh after the power blip of 2026-12-26.
+        "today": {name: round(sum(v or 0 for t, v in zip(times, row) if t > midnight) * STEP / 3.6e6, 3) for name, row in watts.items()},
+        "sunrise": sun.get("sun_next_rising"),
+        "sunset": sun.get("sun_next_setting"),
     }
 
 
@@ -471,6 +498,15 @@ def month() -> Json:
         return r["kwh"]
 
     today = datetime.now(ZONE).date()
+    midnight = int(datetime(today.year, today.month, today.day, tzinfo=ZONE).timestamp())
+
+    def daily(fn: str) -> dict[date, float]:
+        """A 24 h window ending at each midnight, by the day it covers."""
+        found = prom("query_range", query=f'{fn}(homeassistant_sensor_power_w{{entity="sensor.house_power"}}[1d])',
+                     start=midnight - 30 * 86400, end=midnight, step=86400)
+        return {datetime.fromtimestamp(ts - 43200, ZONE).date(): float(v) for ts, v in (found[0]["values"] if found else [])}
+
+    readings, total = daily("count_over_time"), daily("sum_over_time")
     days = []
     for i in range(30, 0, -1):
         d = today - timedelta(days=i)
@@ -481,6 +517,10 @@ def month() -> Json:
             # 364 days back: the same weekday last year.
             "last_year": kwh((d - timedelta(days=364)).isoformat()),
             "temp": r.get("temp_avg_f"),
+            # Can that day be replayed (at least half of its 15 s readings), and
+            # what the clamps add up to while the meter's figure isn't in.
+            "detail": readings.get(d, 0) > 2880,
+            "clamps": round(total[d] * 15 / 3.6e6, 1) if d in total else None,
         })
     return {"rate": RATE, "days": days}
 
@@ -502,6 +542,22 @@ class Cache:
             return self.body
 
 
+class PastDays:
+    """Past days don't change, so each is worked out once. Most recently used last."""
+
+    def __init__(self, keep: int = 40) -> None:
+        self.keep, self.lock, self.bodies = keep, threading.Lock(), dict[date, bytes]()
+
+    def get(self, of: date) -> bytes:
+        with self.lock:
+            body = self.bodies.pop(of, None) or json.dumps(day(of), separators=(",", ":")).encode()
+            self.bodies[of] = body
+            if len(self.bodies) > self.keep:
+                del self.bodies[next(iter(self.bodies))]
+            return body
+
+
+PAST = PastDays()
 FEEDS = {"/api/now": Cache(now, 5), "/api/day": Cache(day, 60), "/api/month": Cache(month, 900), "/api/lights": Cache(light_states, 10)}
 
 
@@ -522,9 +578,21 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_GET(self) -> None:
-        path = urllib.parse.urlsplit(self.path).path
+        url = urllib.parse.urlsplit(self.path)
+        path, asked = url.path, urllib.parse.parse_qs(url.query).get("date")
         if path in FEEDS:
             try:
+                if path == "/api/day" and asked:
+                    try:
+                        of = date.fromisoformat(asked[0])
+                    except ValueError:
+                        of = None
+                    today = datetime.now(ZONE).date()
+                    if of is None or not today - timedelta(days=366) < of < today:
+                        self.send(400, b'{"error":"date must be a past day, YYYY-MM-DD"}', "application/json")
+                        return
+                    self.send(200, PAST.get(of), "application/json")
+                    return
                 self.send(200, FEEDS[path].get(), "application/json")
             except (OSError, RuntimeError, KeyError, ValueError) as e:
                 log.error("%s: %r", path, e)

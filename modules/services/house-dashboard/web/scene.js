@@ -25,6 +25,7 @@ for (const r of Object.values(ROOMS)) r.box = [SX(r.ft[0]), SZ(r.ft[3]), SX(r.ft
 const DEVICES = [
   { id: "living_room_minisplit", face: "e", name: "Living room mini split", short: "Mini split", room: "living", group: "heat", at: [1.25, 0.95, 8.3], size: [1, 0.44, 3.6], defrost: "living_room_mini_split_defrosting" },
   { id: "master_minisplit", face: "w", name: "Master mini split", short: "Mini split", room: "master", group: "heat", at: [35.3, 0.95, 26.2], size: [1, 0.44, 3.4], defrost: "master_mini_split_defrosting" },
+  { id: "camper", name: "Camper", room: null, group: "heat", at: null }, // parked outside until 2026-12-19; past days only
   { id: "garage_heat_tape", name: "Garage heat tape", room: null, group: "heat", at: null },
   { id: "water_heater", face: "e", name: "Water heater", room: "laundry", group: "water", at: [4.7, 0, 34.2], size: [1.95, 1.4, 1.95] },
   { id: "stove", face: "e", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [1.85, 0, 29.65], size: [2.2, 0.88, 2.5] },
@@ -39,7 +40,7 @@ const DEVICES = [
   { id: "griddle", face: "e", below: true, name: "Griddle", room: "kitchen", group: "home", at: [1.7, 0.85, 31.65], size: [1.7, 0.12, 1.15] },
   { id: "dryer", face: "e", name: "Dryer", room: "laundry", group: "home", at: [2.05, 0, 36.7], size: [2.5, 0.9, 2.45] },
   { id: "washer", face: "e", name: "Washer", room: "laundry", group: "home", at: [2.05, 0, 39.4], size: [2.5, 0.9, 2.45] },
-  { id: "kitchen_fridge_unit", face: "s", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [9.95, 0, 31.05], size: [2.6, 1.4, 2.5], run: "kitchen_fridge_compressor" },
+  { id: "kitchen_fridge_unit", face: "w", name: "Kitchen fridge", short: "Fridge", room: "kitchen", group: "cold", at: [9.95, 0, 31.05], size: [2.6, 1.4, 2.5], run: "kitchen_fridge_compressor" },
   { id: "dining_fridge", face: "e", name: "Dining fridge", short: "Fridge", room: "dining", group: "cold", at: [11.8, 0, 34.7], size: [2.5, 1.42, 2.4], temp: "dining_fridge" },
   { id: "laundry_freezer", face: "w", name: "Laundry freezer", short: "Freezer", room: "laundry", group: "cold", at: [8.9, 0, 38.5], size: [2, 0.8, 4] },
   { id: "dining_freezer", face: "e", name: "Dining freezer", short: "Freezer", room: "dining", group: "cold", at: [11.75, 0, 38.6], size: [2.3, 0.8, 4] },
@@ -69,8 +70,9 @@ const GROUPS = {
 
 const CABINET = 0x54342a, BUTCHER = 0xa47b55; // from the kitchen photos: dark cherry, butcher block
 // What each appliance looks like. "hot" parts light up when it runs.
-const fridge = ({ W, H, D, box }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 1.01, 0.025, 0.03, "dark", 0, H * 0.68, D / 2); box(W * 1.01, 0.03, 0.03, "hot", 0, H * 0.985, D / 2);
-  box(0.035, H * 0.2, 0.06, "dark", -W * 0.38, H * 0.82, D / 2 + 0.03); box(0.035, H * 0.3, 0.06, "dark", -W * 0.38, H * 0.48, D / 2 + 0.03); };
+// handles: -1 on the left as you stand in front of it, 1 on the right
+const fridge = handles => ({ W, H, D, box }) => { box(W, H, D, "body", 0, H / 2, 0); box(W * 1.01, 0.025, 0.03, "dark", 0, H * 0.68, D / 2); box(W * 1.01, 0.03, 0.03, "hot", 0, H * 0.985, D / 2);
+  box(0.035, H * 0.2, 0.06, "dark", handles * W * 0.38, H * 0.82, D / 2 + 0.03); box(0.035, H * 0.3, 0.06, "dark", handles * W * 0.38, H * 0.48, D / 2 + 0.03); };
 const chest = ({ W, H, D, box, disc }) => { box(W, H * 0.84, D, "body", 0, H * 0.42, 0); box(W * 1.02, 0.025, D * 1.02, "hot", 0, H * 0.855, 0); box(W * 1.03, H * 0.13, D * 1.04, "body", 0, H * 0.935, 0);
   box(W * 0.16, 0.05, 0.05, "dark", 0, H * 0.9, D / 2 + 0.03); disc(0.03, 0.03, "hot", W * 0.38, H * 0.15, D / 2, true); };
 const split = ({ W, H, D, box, disc }) => { box(W, H, D * 0.72, "body", 0, H / 2, -D * 0.14); const lip = box(W, H * 0.62, D * 0.36, "body", 0, H * 0.66, D * 0.3); lip.rotation.x = -0.12;
@@ -109,7 +111,8 @@ const APPLIANCES = {
     for (let i = 0; i < 6; i++) { box(W * 0.11, H * 0.19, D * 0.7, "dark", W * (-0.4 + i * 0.16), H * 0.71, 0.02); box(0.028, 0.045, 0.02, i % 2 ? "ledA" : "ledB", W * (-0.4 + i * 0.16), H * 0.66, D * 0.37 + 0.025); }
     box(W * 0.92, H * 0.09, D * 0.62, "body", 0, H * 0.92, D * 0.1); for (let i = 0; i < 8; i++) { box(W * 0.075, 0.035, 0.02, "dark", W * (-0.37 + i * 0.105), H * 0.915, D * 0.415); box(0.022, 0.02, 0.022, i % 3 ? "ledB" : "ledA", W * (-0.37 + i * 0.105), H * 0.952, D * 0.415); }
     for (const x of [-0.3, 0.3]) box(0.02, 0.24, 0.02, "dark", x * W, H * 0.96 + 0.12, -D * 0.12); box(W * 0.7, 0.05, D * 0.16, "dark", 0, H * 0.97, -D * 0.12); }, // router with antennas
-  kitchen_fridge_unit: fridge, dining_fridge: fridge, laundry_freezer: chest, dining_freezer: chest, mudroom_freezer: chest,
+  kitchen_fridge_unit: fridge(1), dining_fridge: fridge(-1), // the kitchen one was turned to face the stove on 2026-12-27
+  laundry_freezer: chest, dining_freezer: chest, mudroom_freezer: chest,
   living_room_minisplit: split, master_minisplit: split,
   christmas_tree: ({ W, H, cone, disc }) => { disc(0.2, 0.05, "wood", 0, 0.025, 0); disc(0.05, 0.25, "wood", 0, 0.15, 0); for (const [r1, r2, y] of [[0.34, 0.58, 0.42], [0.25, 0.49, 0.74], [0.16, 0.38, 1.06], [0.08, 0.27, 1.36], [0.02, 0.17, 1.62]]) cone(r1, r2, 0.42, "fir", 0, y, 0, 18);
     cone(0.03, 0.12, 0.1, "straw", 0, 1.86, 0); cone(0.03, 0.055, 0.17, "robe", 0, 1.97, 0); disc(0.035, 0.05, "face", 0, 2.08, 0); cone(0.012, 0.037, 0.04, "robe", 0, 2.12, 0); }, // the caroler on top

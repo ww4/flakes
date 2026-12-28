@@ -5,7 +5,11 @@ const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", 
 const clock = t => new Date(t * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 const fmtW = w => w >= 1000 ? (w / 1000).toFixed(w >= 9950 ? 1 : 2) + " kW" : Math.round(w) + " W";
 const money = x => "$" + x.toFixed(2);
-const S = { now: null, day: null, month: null, at: null, room: null };   // at: index into the day, or null for live
+// at: index into the day, or null for live. past: "2026-12-20" while a past day is
+// up (then `at` is never null and `day` holds that day). N: steps in the day.
+const S = { now: null, day: null, month: null, at: null, room: null, past: null };
+let N = 288;
+const dayName = (d, long) => new Date(d + "T12:00").toLocaleDateString("en-US", { weekday: long ? "long" : "short", month: long ? "long" : "short", day: "numeric" });
 const BY = Object.fromEntries(DEVICES.map(d => [d.id, d]));
 const house3d = window.THREE ? makeScene($("scene"), $("labels"), id => { S.room = S.room === id ? null : id; draw(); }, changed => { S.moved = changed; $("back").hidden = !S.room && !changed; $("stage").classList.toggle("near", !$("back").hidden); }) : null;
 
@@ -55,7 +59,7 @@ function countTo(w) {
 function hoodLight() {
   const read = x => x == null || x >= 30 ? null : x >= 4, a = S.day && S.day.watts.oven_outlet_right, g = S.day && S.day.watts.griddle;
   if (S.at === null) { const now = S.now.watts.oven_outlet_right, on = read(now); if (on !== null) return on; }
-  for (let i = S.at === null ? 288 : S.at; a && i >= 0; i--) { const on = g && g[i] ? null : read(a[i]); if (on !== null) return on; }
+  for (let i = S.at === null ? N : S.at; a && i >= 0; i--) { const on = g && g[i] ? null : read(a[i]); if (on !== null) return on; }
   return false;
 }
 function hoodSays(w) { // fan speeds measured 2026-12-13: low 111 W, medium 150, high 200
@@ -81,7 +85,7 @@ function splitModes(m) {
   return o;
 }
 function daylight(t) {
-  const n = S.now; if (!n || !n.sunrise || !n.sunset) return 0.4;
+  const n = S.past ? S.day : S.now; if (!n || !n.sunrise || !n.sunset) return 0.4;
   // the next rise and set, folded onto any day; good to a minute or two
   const D = 86400, s = ((t - n.sunrise) % D + D) % D, len = ((n.sunset - n.sunrise) % D + D) % D, e = 2400;
   if (s < len) return Math.min(1, 0.35 + Math.min(s, len - s) / 5400 * 0.65);
@@ -93,13 +97,14 @@ function draw() {
   if (!S.now) return;
   const m = moment(), w = m.watts, live = S.at === null, H = w.house || 0;
   const stale = live && !SNAP && (S.now.age === null || S.now.age > 90 || Date.now() / 1000 - S.now.t > 90);
-  $("when").textContent = SNAP && live ? "Snapshot, " + clock(m.t) : stale ? "No new readings since " + clock(m.t - (S.now.age || 0)) : live ? "Right now" : clock(m.t) + (m.t < S.day.midnight ? " yesterday" : " today");
+  $("when").textContent = SNAP && live ? "Snapshot, " + clock(m.t) : stale ? "No new readings since " + clock(m.t - (S.now.age || 0)) : live ? "Right now" : S.past ? dayName(S.past) + ", " + clock(m.t) : clock(m.t) + (m.t < S.day.midnight ? " yesterday" : " today");
   $("when").classList.toggle("warn", stale); $("live").hidden = live; $("run-h").textContent = live ? "Running now" : "Running at " + clock(m.t);
   if (w.house == null) { $("big").textContent = "–"; $("say").textContent = "No reading for this time."; } else countTo(H);
   const top = DEVICES.filter(d => d.id !== "unmonitored" && (w[d.id] || 0) > H * 0.12 && w[d.id] > 40).sort((a, b) => w[b.id] - w[a.id]).slice(0, 2);
   if (w.house != null) $("say").textContent = top.length ? "Mostly the " + nameList(top.map(d => d.name[0].toLowerCase() + d.name.slice(1))) + "." : "Only the small always-on things.";
   const rate = S.day ? S.day.rate : 0.124, facts = [["Costing", money(H / 1000 * rate) + "/h"]];
   if (m.temps.outdoors != null) facts.push(["Outside", Math.round(m.temps.outdoors) + "°"]);
+  if (S.past) facts.push(["That day", (S.day.today.house || 0).toFixed(1) + " kWh"]);
   if (S.day && live) facts.push(["Today", (S.day.today.house || 0).toFixed(1) + " kWh"]);
   $("facts").innerHTML = facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
 
@@ -127,11 +132,11 @@ function spark(id, end) {
 function onFor(id, end) {
   const a = S.day && S.day.watts[id]; if (!a || BY[id].group === "rest" || (a[end] || 0) < 20) return "";
   let i = end; while (i >= 0 && (a[i] || 0) > 8) i--;
-  const min = (end - i) * 5; return i < 0 ? "on all day" : min < 5 ? "just started" : min < 60 ? `on for ${min} min` : `on for ${Math.floor(min / 60)} h ${min % 60} min`;
+  const min = (end - i) * 5; return i < 0 ? (S.past ? "on since midnight" : "on all day") : min < 5 ? "just started" : min < 60 ? `on for ${min} min` : `on for ${Math.floor(min / 60)} h ${min % 60} min`;
 }
 function running(m, live) {
-  const end = S.at === null ? 288 : S.at, list = DEVICES.filter(d => !S.room || d.room === S.room).sort((a, b) => (m.watts[b.id] || 0) - (m.watts[a.id] || 0));
-  const runs = d => (m.watts[d.id] || 0) >= (d.lamps ? 1 : 5), on = list.filter(runs), off = list.filter(d => !runs(d) && d.id !== "unmonitored");
+  const end = S.at === null ? N : S.at, list = DEVICES.filter(d => !S.room || d.room === S.room).sort((a, b) => (m.watts[b.id] || 0) - (m.watts[a.id] || 0));
+  const runs = d => (m.watts[d.id] || 0) >= (d.lamps ? 1 : 5), on = list.filter(runs), off = list.filter(d => !runs(d) && d.id !== "unmonitored" && d.id in m.watts);
   const air = splitModes(m);
   $("running").innerHTML = on.map(d => { const ice = d.defrost && m.on.includes(d.defrost);
     return `<li><i style="background:${GROUPS[d.group][1]}"></i><em>${d.name}<small>${ice ? "defrosting" : [d.id in air && m.watts[d.id] > 60 ? { heat: "heating", cool: "cooling" }[air[d.id]] : "", d.id === "stove" ? stoveSays() : d.id === "oven_outlet_right" ? hoodSays(m.watts[d.id]) : d.id === "master_bath_outlets_only" && lightsOn().sconces ? "sconces on" : d.lamps ? lightsSay(d) : "", onFor(d.id, end)].filter(Boolean).join(", ")}</small></em>${spark(d.id, end)}<strong>${fmtW(m.watts[d.id])}</strong></li>`; }).join("");
@@ -145,37 +150,37 @@ let X, plotH;
 function niceMax(v, steps) { for (const s of steps) if (v <= s * 5) return s; return steps[steps.length - 1]; }
 function hours(x, top, h, every) {
   let out = ""; const D = S.day;
-  for (let i = 0; i <= 288; i++) { const t = new Date((D.start + i * D.step) * 1000); if (t.getMinutes() === 0 && t.getHours() % every === 0) {
+  for (let i = 0; i <= N; i++) { const t = new Date((D.start + i * D.step) * 1000); if (t.getMinutes() === 0 && t.getHours() % every === 0) {
     const hr = t.getHours(); out += `<text x="${x(i)}" y="${h - 5}" text-anchor="middle">${hr === 0 ? "midnight" : hr === 12 ? "noon" : (hr % 12) + (hr < 12 ? " am" : " pm")}</text>`; } }
   return out;
 }
 function scrubber() {
   const el = $("plot"), w = el.clientWidth, h = el.clientHeight, D = S.day; if (!w) return; plotH = h;
-  const keys = Object.keys(GROUPS), sums = keys.map(() => new Float64Array(289)), gap = new Uint8Array(289);
-  for (let i = 0; i <= 288; i++) { const raw = {}; for (const k in D.watts) raw[k] = D.watts[k][i]; if (raw.house == null) { gap[i] = 1; continue; } const o = tidy(raw);
+  const keys = Object.keys(GROUPS), sums = keys.map(() => new Float64Array((N + 1))), gap = new Uint8Array((N + 1));
+  for (let i = 0; i <= N; i++) { const raw = {}; for (const k in D.watts) raw[k] = D.watts[k][i]; if (raw.house == null) { gap[i] = 1; continue; } const o = tidy(raw);
     for (const d of DEVICES) sums[keys.indexOf(d.group)][i] += o[d.id] || 0; }
-  const M = Math.max(...Array.from({ length: 289 }, (_, i) => sums.reduce((s, a) => s + a[i], 0))), st = niceMax(M, [250, 500, 1000, 2000, 3000, 5000]), y = v => h - PAD.b - v / Math.max(M * 1.04, st) * (h - PAD.b - PAD.t);
-  X = i => PAD.l + i / 288 * (w - PAD.l - PAD.r);
+  const M = Math.max(...Array.from({ length: (N + 1) }, (_, i) => sums.reduce((s, a) => s + a[i], 0))), st = niceMax(M, [250, 500, 1000, 2000, 3000, 5000]), y = v => h - PAD.b - v / Math.max(M * 1.04, st) * (h - PAD.b - PAD.t);
+  X = i => PAD.l + i / N * (w - PAD.l - PAD.r);
   let s = `<svg viewBox="0 0 ${w} ${h}">`;
   for (let v = 0; v <= M * 1.04; v += st) s += `<line class="grid" x1="${PAD.l}" x2="${w - PAD.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${PAD.l - 7}" y="${y(v) + 4}" text-anchor="end">${v / 1000}${v ? "" : " kW"}</text>`;
-  const base = new Float64Array(289);
-  keys.forEach((k, g) => { let up = "", dn = ""; for (let i = 0; i <= 288; i++) { const b = base[i], t = b + sums[g][i]; up += `${i ? "L" : "M"}${X(i).toFixed(1)},${y(t).toFixed(1)}`; dn = `L${X(i).toFixed(1)},${y(b).toFixed(1)}` + dn; base[i] = t; }
+  const base = new Float64Array((N + 1));
+  keys.forEach((k, g) => { let up = "", dn = ""; for (let i = 0; i <= N; i++) { const b = base[i], t = b + sums[g][i]; up += `${i ? "L" : "M"}${X(i).toFixed(1)},${y(t).toFixed(1)}`; dn = `L${X(i).toFixed(1)},${y(b).toFixed(1)}` + dn; base[i] = t; }
     s += `<path d="${up}${dn}Z" fill="${GROUPS[k][1]}" fill-opacity=".88" stroke="${css("--ground")}" stroke-width=".8"/>`; });
   s += hours(X, 0, h, w < 560 ? 6 : 3) + `<g id="cur"><line y1="${PAD.t - 8}" y2="${h - PAD.b}" stroke="${css("--ink")}" stroke-width="1.5"/><circle r="5" fill="${css("--lamp")}" stroke="${css("--ground")}" stroke-width="2"/></g></svg>`;
   el.innerHTML = s; S.top = Array.from(base, y); cursor();
 }
 function cursor() {
-  const c = $("cur"); if (!c || !X) return; const i = S.at === null ? 288 : S.at;
+  const c = $("cur"); if (!c || !X) return; const i = S.at === null ? N : S.at;
   c.setAttribute("transform", `translate(${X(i)},0)`); c.lastChild.setAttribute("cy", S.top[i]);
   $("plot").setAttribute("aria-valuenow", i); $("plot").setAttribute("aria-valuetext", clock(S.day.start + i * S.day.step));
 }
-function scrubTo(i) { i = Math.max(0, Math.min(288, i)); S.at = i >= 288 ? null : i; draw(); }
+function scrubTo(i) { i = Math.max(0, Math.min(N, i)); S.at = i >= N && !S.past ? null : i; draw(); }
 (() => { const el = $("plot"); let down = false;
-  const go = e => { if (!X) return; const r = el.getBoundingClientRect(); scrubTo(Math.round((e.clientX - r.left - PAD.l) / (r.width - PAD.l - PAD.r) * 288)); };
-  el.onpointerdown = e => { down = true; el.setPointerCapture(e.pointerId); go(e); };
-  el.onpointermove = e => { if (down) go(e); }; el.onpointerup = el.onpointercancel = () => { down = false; };
-  el.onkeydown = e => { const k = { ArrowLeft: -1, ArrowRight: 1, PageDown: -12, PageUp: 12 }[e.key]; if (k) { scrubTo((S.at === null ? 288 : S.at) + k); e.preventDefault(); } if (e.key === "End" || e.key === "Escape") scrubTo(288); };
-  $("live").onclick = () => scrubTo(288); if (house3d) { $("zin").onclick = () => house3d.zoomBy(0.75); $("zout").onclick = () => house3d.zoomBy(1 / 0.75); } else $("zoom").hidden = true;
+  const slide = e => { if (!X) return; const r = el.getBoundingClientRect(); scrubTo(Math.round((e.clientX - r.left - PAD.l) / (r.width - PAD.l - PAD.r) * N)); };
+  el.onpointerdown = e => { down = true; el.setPointerCapture(e.pointerId); slide(e); };
+  el.onpointermove = e => { if (down) slide(e); }; el.onpointerup = el.onpointercancel = () => { down = false; };
+  el.onkeydown = e => { const k = { ArrowLeft: -1, ArrowRight: 1, PageDown: -12, PageUp: 12 }[e.key]; if (k) { scrubTo((S.at === null ? N : S.at) + k); e.preventDefault(); } if (e.key === "End" || e.key === "Escape") scrubTo(N); };
+  $("live").onclick = () => S.past ? openDay(null) : scrubTo(N); if (house3d) { $("zin").onclick = () => house3d.zoomBy(0.75); $("zout").onclick = () => house3d.zoomBy(1 / 0.75); } else $("zoom").hidden = true;
   $("back").onclick = () => { S.room = null; draw(); if (house3d) house3d.reset(); };
   $("roomchip").onclick = () => { S.room = null; draw(); }; })();
 
@@ -188,6 +193,7 @@ function today() {
   const rest = small.reduce((s, r) => s + r[1], 0); if (rest > 0.005) rows.push([small.filter(r => r[1] > 0.005).length + " smaller things", rest, "rest"]);
   const M = Math.max(...rows.map(r => r[1]), 0.01);
   $("todaysum").textContent = `${house.toFixed(1)} kWh, ${money(house * S.day.rate)}`;
+  $("today-h").textContent = S.past ? "Used " + dayName(S.past) : "Used today";
   $("today").innerHTML = rows.map(([n, k, g]) => `<li><em>${n}</em><strong>${k.toFixed(k < 1 ? 2 : 1)} kWh</strong><span>${money(k * S.day.rate)}</span><u style="width:${(k / M * 100).toFixed(1)}%;background:${GROUPS[g][1]}"></u></li>`).join("");
 }
 
@@ -196,7 +202,7 @@ const TEMPS = [["living_room", "Living room", "--heat"], ["master_bedroom", "Mas
 function temps() {
   const el = $("temps"), w = el.clientWidth, h = el.clientHeight, D = S.day, have = TEMPS.filter(([k]) => D.temps[k]); if (!w || !have.length) return;
   const all = have.flatMap(([k]) => D.temps[k].filter(x => x !== null)), lo = Math.floor(Math.min(...all) / 10) * 10, hi = Math.ceil(Math.max(...all) / 10) * 10;
-  const x = i => 34 + i / 288 * (w - 34 - 40), y = v => h - PAD.b - (v - lo) / (hi - lo) * (h - PAD.b - 10);
+  const x = i => 34 + i / N * (w - 34 - 40), y = v => h - PAD.b - (v - lo) / (hi - lo) * (h - PAD.b - 10);
   let s = `<svg viewBox="0 0 ${w} ${h}">`; for (let v = lo; v <= hi; v += 10) s += `<line class="grid" x1="34" x2="${w - 40}" y1="${y(v)}" y2="${y(v)}"/><text x="27" y="${y(v) + 4}" text-anchor="end">${v}°</text>`;
   const ends = [];
   for (const [k, , c] of have) { let p = "", pen = false; D.temps[k].forEach((v, i) => { if (v === null) { pen = false; return; } p += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; }); s += `<path d="${p}" fill="none" stroke="${css(c)}" stroke-width="2" stroke-linejoin="round"/>`;
@@ -204,7 +210,7 @@ function temps() {
   ends.sort((a, b) => a[0] - b[0]); let py = -99; for (const [e, v] of ends) { py = Math.max(e, py + 15); s += `<text class="v" x="${w - 34}" y="${py + 4}">${v}°</text>`; }
   el.innerHTML = s + hours(x, 0, h, 6) + `<line id="tcur" y1="6" y2="${h - PAD.b}" stroke="${css("--ink2")}" visibility="hidden"/></svg>`;
   $("tlegend").innerHTML = have.map(([, n, c]) => `<li><i class="ln" style="background:var(${c})"></i>${n}</li>`).join("");
-  el.onpointermove = e => { const r = el.getBoundingClientRect(), i = Math.max(0, Math.min(288, Math.round((e.clientX - r.left - 34) / (w - 74) * 288))), t = $("tcur");
+  el.onpointermove = e => { const r = el.getBoundingClientRect(), i = Math.max(0, Math.min(N, Math.round((e.clientX - r.left - 34) / (w - 74) * N))), t = $("tcur");
     t.setAttribute("visibility", "visible"); t.setAttribute("x1", x(i)); t.setAttribute("x2", x(i));
     tip(e, `<b>${clock(D.start + i * D.step)}</b><br>` + have.map(([k, n]) => `${n} ${D.temps[k][i] == null ? "no reading" : D.temps[k][i].toFixed(1) + "°"}`).join("<br>")); };
   el.onpointerleave = () => { $("tcur").setAttribute("visibility", "hidden"); $("tip").hidden = true; };
@@ -217,40 +223,76 @@ function cold() {
   const D = S.day, c = GROUPS.cold[1];
   $("cold").innerHTML = DEVICES.filter(d => d.group === "cold").map(d => {
     const a = D.watts[d.run || d.id]; if (!a) return "";
+    const seen = a.filter(x => x !== null).length; if (seen < N / 2) return ""; // not measured by itself yet
     const on = a.map(x => x !== null && x > 25), n = on.filter(Boolean).length; let last = on.lastIndexOf(true), marks = "";
     on.forEach((o, i) => { if (o && !on[i - 1]) { let e = i; while (on[e + 1]) e++; marks += `<rect x="${i}" y="0" width="${e - i + 1}" height="22"/>`; } });
-    const min = (288 - last) * 5, ago = last < 0 ? "no run in 24 h" : min < 10 ? "running" : min < 90 ? `ran ${min} min ago` : `ran ${(min / 60).toFixed(1)} h ago`;
-    const t = d.temp && S.now.temps[d.temp];
-    return `<li><p><em>${d.name}${t ? ` <b>${t.toFixed(0)}°</b>` : ""}</em><span class="${last < 0 ? "warn" : ""}">${ago}, on ${Math.round(n / 289 * 100)}% of the day</span></p><svg viewBox="0 0 289 22" preserveAspectRatio="none" role="img" aria-label="${d.name} compressor runs over 24 hours"><rect width="289" height="22" fill="${css("--panel")}"/><g fill="${c}">${marks}</g></svg></li>`; }).join("");
+    let min = (N - last) * 5, ago = last < 0 ? "no run in 24 h" : min < 10 ? "running" : min < 90 ? `ran ${min} min ago` : `ran ${(min / 60).toFixed(1)} h ago`;
+    const t = !S.past && d.temp && S.now.temps[d.temp], starts = on.filter((o, i) => o && !on[i - 1]).length;
+    if (S.past) ago = last < 0 ? "no run that day" : starts === 1 ? "1 run" : starts + " runs";
+    return `<li><p><em>${d.name}${t ? ` <b>${t.toFixed(0)}°</b>` : ""}</em><span class="${last < 0 ? "warn" : ""}">${ago}, on ${Math.round(n / seen * 100)}% of the day</span></p><svg viewBox="0 0 ${N + 1} 22" preserveAspectRatio="none" role="img" aria-label="${d.name} compressor runs over 24 hours"><rect width="${N + 1}" height="22" fill="${css("--panel")}"/><g fill="${c}">${marks}</g></svg></li>`; }).join("");
 }
 
 /* ---- month ---- */
 function month() {
   const el = $("month"), D = S.month.days, w = el.clientWidth, h = el.clientHeight; if (!w) return;
-  const M = Math.max(...D.map(d => Math.max(d.kwh || 0, d.last_year || 0)), 10), st = niceMax(M, [5, 10, 20, 25, 50, 100]), bw = (w - 38) / D.length, y = v => h - 22 - v / M * (h - 34);
+  const M = Math.max(...D.map(d => Math.max(d.kwh || d.clamps || 0, d.last_year || 0)), 10), st = niceMax(M, [5, 10, 20, 25, 50, 100]), bw = (w - 38) / D.length, y = v => h - 22 - v / M * (h - 34);
   let s = `<svg viewBox="0 0 ${w} ${h}">`; for (let v = 0; v <= M; v += st) s += `<line class="grid" x1="34" x2="${w}" y1="${y(v)}" y2="${y(v)}"/><text x="27" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-  D.forEach((d, i) => { const x = 36 + i * bw, bb = Math.max(3, bw - 4);
-    if (d.kwh) { const t = y(d.kwh), r = Math.min(4, bb / 2); s += `<path d="M${x},${h - 22}V${t + r}q0,${-r} ${r},${-r}h${bb - 2 * r}q${r},0 ${r},${r}V${h - 22}Z" fill="${css("--day")}"/>`; }
+  D.forEach((d, i) => { const x = 36 + i * bw, bb = Math.max(3, bw - 4), up = d.date === S.past;
+    if (up) s += `<rect x="${x - 2}" y="4" width="${bb + 4}" height="${h - 4}" rx="5" fill="${css("--ink")}" fill-opacity=".13"/>`;
+    if (!d.kwh && d.detail && d.clamps) s += `<rect x="${x + 0.75}" y="${y(d.clamps)}" width="${bb - 1.5}" height="${h - 22 - y(d.clamps)}" rx="3" fill="none" stroke="${css("--day")}" stroke-width="1.5"/>`;
+    if (d.kwh) { const t = y(d.kwh), r = Math.min(4, bb / 2); s += `<path d="M${x},${h - 22}V${t + r}q0,${-r} ${r},${-r}h${bb - 2 * r}q${r},0 ${r},${r}V${h - 22}Z" fill="${css(up ? "--lamp" : "--day")}"/>`; }
     if (d.last_year) s += `<line x1="${x - 1}" x2="${x + bb + 1}" y1="${y(d.last_year)}" y2="${y(d.last_year)}" stroke="${css("--ink")}" stroke-width="2"/>`;
     if (i % (w < 560 ? 7 : 3) === 1) s += `<text x="${x + bb / 2}" y="${h - 5}" text-anchor="middle">${+d.date.slice(5, 7)}/${+d.date.slice(8)}</text>`; });
+  D.forEach((d, i) => { if (d.detail) s += `<rect class="go" x="${36 + i * bw - 2}" y="0" width="${bw}" height="${h}" fill="transparent"/>`; });
   el.innerHTML = s + "</svg>";
+  const first = D.find(d => d.detail); $("monthhint").textContent = first ? `Pick a day to replay it. Readings by circuit start ${dayName(first.date)}.` : "";
+  const dayAt = e => { const r = el.getBoundingClientRect(); return D[Math.floor((e.clientX - r.left - 34) / bw)]; };
+  el.onclick = e => { const d = dayAt(e); if (d && d.detail) openDay(d.date === S.past ? null : d.date, true); };
   const both = D.filter(d => d.kwh !== null && d.last_year !== null), a = both.reduce((q, d) => q + d.kwh, 0), b = both.reduce((q, d) => q + d.last_year, 0);
   $("monthsum").textContent = both.length ? `${Math.round(a)} kWh, about ${money(a * S.month.rate)}. ${Math.abs(Math.round((a / b - 1) * 100))}% ${a >= b ? "more" : "less"} than last year.` : "";
-  el.onpointermove = e => { const r = el.getBoundingClientRect(), d = D[Math.floor((e.clientX - r.left - 34) / bw)]; if (!d) { $("tip").hidden = true; return; }
-    tip(e, `<b>${new Date(d.date + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b><br>${d.kwh === null ? "Not posted yet" : d.kwh + " kWh, " + money(d.kwh * S.month.rate)}<br>Last year ${d.last_year === null ? "no reading" : d.last_year + " kWh"}${d.temp != null ? `<br>Average ${d.temp}° outside` : ""}`); };
+  el.onpointermove = e => { const d = dayAt(e); if (!d) { $("tip").hidden = true; return; }
+    tip(e, `<b>${new Date(d.date + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b><br>${d.kwh === null ? (d.detail ? `${d.clamps} kWh by the clamps, the meter isn't in yet` : "Not posted yet") : d.kwh + " kWh, " + money(d.kwh * S.month.rate)}<br>Last year ${d.last_year === null ? "no reading" : d.last_year + " kWh"}${d.temp != null ? `<br>Average ${d.temp}° outside` : ""}${d.detail ? "" : "<br>No readings by circuit"}`); };
   el.onpointerleave = () => { $("tip").hidden = true; };
 }
 
 $("legend").innerHTML = Object.values(GROUPS).map(([n, c]) => `<li><i style="background:${c}"></i>${n}</li>`).join("");
 const slow = () => { if (S.day) { scrubber(); today(); temps(); if (S.now) cold(); } if (S.month) month(); };
-const get = async k => { const r = await fetch("api/" + k, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(k + " " + r.status); const j = await r.json(); if (k === "day") splitDay(j); S[k] = j; };
+const get = async k => { const r = await fetch("api/" + k, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(k + " " + r.status); const j = await r.json(); if (k === "day") { splitDay(j); S.today = j; if (S.past) return; N = 288; } S[k] = j; };
 $("foot").textContent = `Dollar figures use one all-in rate of ${((SNAP ? SNAP.day.rate : 0.124) * 100).toFixed(1)}¢ per kWh. Daily use comes from the Owen Electric meter and runs a day or two behind. Appliances that share a clamp are split by their signature, so those figures are close, not exact.`;
+
+/* ---- another day ----
+   The address carries the day (#2026-12-20), so Back works and it can be shared. */
+const wanted = () => /^#\d{4}-\d\d-\d\d$/.test(location.hash) ? location.hash.slice(1) : null, KEPT = {};
+function heading() {
+  const D = S.month ? S.month.days.filter(d => d.detail).map(d => d.date) : [], i = S.past ? D.indexOf(S.past) : D.length;
+  $("scrub-h").textContent = S.past ? dayName(S.past, true) : "Last 24 hours"; $("tonow").hidden = !S.past;
+  $("prev").disabled = i < 1; $("next").disabled = !S.past; $("prev").onclick = () => openDay(D[i - 1]); $("next").onclick = () => openDay(D[i + 1] || null);
+  $("plot").setAttribute("aria-valuemax", N); $("live").textContent = S.past ? "Back to today" : "Back to live";
+}
+function openDay(d, jump) { history.pushState(null, "", d ? "#" + d : location.pathname + location.search); show(d, jump); }
+async function show(d, jump) {
+  const busy = on => { for (const q of [".scrub", ".cols"]) document.querySelector(q).classList.toggle("busy", on); };
+  if (d && !KEPT[d]) {
+    busy(true);
+    try { const r = await fetch("api/day?date=" + d, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error("day " + r.status); const j = await r.json(); if (j.watts.house) { splitDay(j); KEPT[d] = j; } } catch (e) { console.error(e); }
+    busy(false);
+    if (wanted() !== d) return; // clicked on meanwhile
+    if (!KEPT[d]) { $("scrub-h").textContent = "Couldn't load " + dayName(d); setTimeout(heading, 4000); history.replaceState(null, "", location.pathname + location.search + (S.past ? "#" + S.past : "")); return; }
+  }
+  const from = S.past; S.past = d; S.day = d ? KEPT[d] : S.today; N = S.day ? S.day.watts.house.length - 1 : 288;
+  // the first past day opens at noon; from one day to the next the time stays
+  S.at = !d ? null : from && S.at !== null ? Math.min(S.at, N) : S.at !== null ? new Date((S.today.start + S.at * S.today.step) * 1000).getHours() * 12 : Math.round(N / 2);
+  heading(); slow(); draw();
+  if (jump) $("plot").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+$("tonow").onclick = () => openDay(null); addEventListener("popstate", () => show(wanted()));
+
 let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(slow, 120); });
-if (SNAP) { Object.assign(S, SNAP); splitDay(S.day); slow(); draw(); }
+if (SNAP) { Object.assign(S, SNAP); splitDay(S.day); S.today = S.day; heading(); slow(); draw(); }
 else {
   const tick = async (k, after) => { if (document.hidden) return; try { await get(k); after(); } catch (e) { console.error(e); if (!S.now) $("when").textContent = "Can't reach the house data. Retrying."; draw(); } };
-  const all = () => { tick("now", () => { draw(); if (S.day) cold(); }); tick("day", () => { slow(); draw(); }); tick("month", slow); };
-  all(); setInterval(() => tick("now", draw), 10000); setInterval(() => { if (S.at === null) tick("day", () => { slow(); draw(); }); }, 300000);
+  const all = () => { tick("now", () => { draw(); if (S.day) cold(); }); tick("day", () => { slow(); draw(); }); tick("month", () => { heading(); slow(); }); };
+  all(); if (wanted()) show(wanted()); setInterval(() => tick("now", draw), 10000); setInterval(() => { if (S.at === null || S.past) tick("day", () => { slow(); draw(); }); }, 300000);
   // nothing is fetched while the page is in the background
   document.addEventListener("visibilitychange", () => { if (!document.hidden) all(); });
 }
