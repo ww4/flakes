@@ -25,6 +25,7 @@ for (const r of Object.values(ROOMS)) r.box = [SX(r.ft[0]), SZ(r.ft[3]), SX(r.ft
 const DEVICES = [
   { id: "living_room_minisplit", face: "e", name: "Living room mini split", short: "Mini split", room: "living", group: "heat", at: [1.25, 0.95, 8.3], size: [1, 0.44, 3.6], defrost: "living_room_mini_split_defrosting" },
   { id: "master_minisplit", face: "w", name: "Master mini split", short: "Mini split", room: "master", group: "heat", at: [35.3, 0.95, 26.2], size: [1, 0.44, 3.4], defrost: "master_mini_split_defrosting" },
+  { id: "camper", name: "Camper", room: null, group: "heat", at: null }, // parked outside until 2026-12-19; past days only
   { id: "garage_heat_tape", name: "Garage heat tape", room: null, group: "heat", at: null },
   { id: "water_heater", face: "e", name: "Water heater", room: "laundry", group: "water", at: [4.7, 0, 34.2], size: [1.95, 1.4, 1.95] },
   { id: "stove", face: "e", name: "Stove and oven", short: "Stove", room: "kitchen", group: "home", at: [1.85, 0, 29.65], size: [2.2, 0.88, 2.5] },

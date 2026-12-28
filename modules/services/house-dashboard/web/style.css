@@ -44,6 +44,9 @@ h2 { font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
 .say { font-size: 16px; color: var(--ink); text-wrap: balance; }
 .facts { position: absolute; top: calc(28px + env(safe-area-inset-top, 0px)); right: max(20px, calc(50vw - 600px)); display: grid; gap: 14px; text-align: right; pointer-events: none; }
 .facts, .hero { text-shadow: 0 1px 14px #0b1120a0; } .facts dt { color: var(--ink2); font-size: 14px; } .facts dd { font-size: 26px; line-height: 1.15; font-weight: 600; font-stretch: 85%; }
+.day { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; } .day h2 { min-width: 9.2em; text-align: center; } .day .chip { margin-left: 6px; }
+.step { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); width: 40px; height: 40px; padding: 0 0 3px; font-size: 22px; line-height: 1; } .step:disabled { opacity: .3; cursor: default; }
+.busy { opacity: .45; transition: opacity .2s .15s; }
 .live { position: absolute; z-index: 1; bottom: 18px; left: 50%; transform: translateX(-50%); }
 .back { position: absolute; z-index: 1; bottom: 18px; right: max(20px, calc(50vw - 600px)); background: #070b14c0; color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); }
 button { font: 600 14px var(--font); color: #1b1206; background: var(--lamp); border: 0; border-radius: 99px; padding: 10px 18px; cursor: pointer; }
@@ -64,9 +67,9 @@ button:focus-visible, .plot:focus-visible { outline: 2px solid var(--lamp); outl
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--ink2); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
 .legend i.tick { height: 2px; width: 12px; background: var(--ink); vertical-align: 4px; border-radius: 0; }
-.legend i.ln { height: 3px; width: 14px; vertical-align: 3px; }
+.legend i.est { box-shadow: inset 0 0 0 1.5px var(--day); } .legend i.ln { height: 3px; width: 14px; vertical-align: 3px; }
 .plot { position: relative; height: 210px; touch-action: pan-y; } .plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.scrub .plot { cursor: ew-resize; } .plot.temps { height: 230px; } .plot.month { height: 200px; margin-bottom: 10px; }
+.scrub .plot { cursor: ew-resize; } .plot.temps { height: 230px; } .plot.month { height: 200px; margin-bottom: 10px; } .month .go { cursor: pointer; } .month + .hint { margin: 0 0 10px; }
 svg text { fill: var(--ink3); font: 400 12px var(--font); } svg .grid { stroke: var(--line); } svg text.v { fill: var(--ink); font-weight: 600; }
 
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 44px 56px; }
