@@ -34,10 +34,11 @@
   </section>
 
   <section>
-    <div class="head"><h2>Daily use, last 30 days</h2><p class="sum" id="monthsum"></p></div>
+    <div class="head"><h2 id="month-h">Daily use, last 30 days</h2><div class="switch" role="group" aria-label="Show use by"><button id="by-day" aria-pressed="true">Daily</button><button id="by-month" aria-pressed="false">Monthly</button></div></div>
+    <p class="sum" id="monthsum"></p>
     <div class="plot month" id="month"></div>
     <p class="hint" id="monthhint"></p>
-    <ul class="legend"><li><i style="background:var(--day)"></i>This year</li><li><i class="est"></i>Meter not in yet, from the clamps</li><li><i class="tick"></i>Same weekday last year</li></ul>
+    <ul class="legend"><li><i style="background:var(--day)"></i><span id="barsay">This year</span></li><li id="est"><i class="est"></i>Meter not in yet, from the clamps</li><li><i class="tick"></i><span id="ticksay">Same weekday last year</span></li></ul>
   </section>
 
   <div class="cols">
@@ -49,6 +50,7 @@
     <section>
       <div class="head"><h2 id="today-h">Used today</h2><p class="sum" id="todaysum"></p></div>
       <ul class="rows bars" id="today"></ul>
+      <p class="hint" id="usednote"></p>
     </section>
   </div>
 
