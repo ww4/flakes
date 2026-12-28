@@ -19,6 +19,7 @@
   imports = [
     ./agent-access.nix # scoped `claude` agent login, same rules as wallace
     ./pin-unlock.nix   # PIN at the lock screen; `sudo set-pin`
+    ./touch-keyboard.nix # on-screen keyboard opens when a text field is tapped
     ../../modules/services/ble-proxy.nix
   ];
 
@@ -179,8 +180,8 @@
   # ~/.config/google-chrome, which is what the auto-login keyring gave anyway.
   environment.systemPackages = [
     # --wayland-text-input-version=3: GNOME (mutter) speaks only the v3 Wayland
-    # text-input protocol, and Chrome defaults to v1, so without this the
-    # on-screen keyboard never pops up for a tap in a Chrome text field.
+    # text-input protocol, and Chrome defaults to v1. touch-keyboard.nix needs
+    # this: it is how GNOME learns that a Chrome text field has focus.
     # (NIXOS_OZONE_WL already adds --enable-wayland-ime.)
     (pkgs.google-chrome.override {
       commandLineArgs = "--password-store=basic --wayland-text-input-version=3";

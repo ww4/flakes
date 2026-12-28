@@ -1,0 +1,7 @@
+{
+  "uuid": "osk-on-focus@rosemaryacres.com",
+  "name": "On-screen keyboard on focus",
+  "description": "In touch mode, open the on-screen keyboard when a text field gets focus, for apps (Chrome) that never ask for it.",
+  "shell-version": ["50"],
+  "version": 1
+}
