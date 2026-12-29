@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23ffc53d%22/%3E%3Cpath d=%22M12 9l11 7-11 7z%22 fill=%22%2314213d%22/%3E%3C/svg%3E">
+<title>{{name}}</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  html, body { height: 100%; overflow: hidden; background: #000; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity .4s; }
+  iframe.on { opacity: 1; }
+  #home { position: fixed; top: 10px; right: 10px; z-index: 2; width: 46px; height: 46px; border-radius: 50%;
+    display: grid; place-items: center; background: rgba(31, 47, 84, .75); color: #fff; opacity: .55; }
+  #home:hover, #home:focus-visible { opacity: 1; outline: 3px solid var(--pop); }
+  #wait { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px;
+    background: var(--bg); text-align: center; transition: opacity .4s; }
+  #wait img { width: min(320px, 70vw); aspect-ratio: 4 / 3; object-fit: cover; border-radius: 20px; animation: pulse 1.8s ease-in-out infinite; }
+  #wait.off { opacity: 0; pointer-events: none; }
+  #say { font-size: 22px; }
+  @keyframes pulse { 50% { opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { #wait img { animation: none; } }
+</style>
+<iframe id="game" title="{{name}}" allow="autoplay; fullscreen"></iframe>
+<div id="wait"><img src="/cover/{{id}}.png" alt=""><div id="say">Starting {{name}}…</div></div>
+<a id="home" href="/" aria-label="Home" title="Home"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.8V20h13V9.8"/></svg></a>
+<script>
+const id = "{{id}}", name = document.title;
+const game = document.getElementById("game"), wait = document.getElementById("wait"), say = document.getElementById("say");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function state() {
+  try { return await (await fetch("/api/state/" + id)).json(); } catch { return { state: "offline" }; }
+}
+(async () => {
+  try { await fetch("/api/start/" + id, { method: "POST" }); } catch {}
+  let s = await state();
+  for (; s.state !== "ready"; s = await state()) {
+    if (s.state === "stopped") return location.replace("/");
+    say.textContent = s.state === "installing" ? "Setting up " + name + ". This is only slow the first time." :
+      s.state === "offline" ? "Can't reach the games right now. Trying again…" : "Starting " + name + "…";
+    await sleep(700);
+  }
+  game.onload = () => { game.classList.add("on"); game.contentWindow.focus(); setTimeout(() => wait.classList.add("off"), 1200); };
+  game.src = "/play/" + id + "/";
+  // The game's own Exit button ends the session: go back to the buttons.
+  for (;;) {
+    await sleep(3000);
+    s = await state();
+    if (s.state === "stopped") return location.replace("/");
+  }
+})();
+// Coming back with the browser's Back button: start over, the game may be closed.
+addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+</script>
+</html>
