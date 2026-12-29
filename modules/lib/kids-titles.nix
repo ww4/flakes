@@ -8,6 +8,8 @@
 # alongside it to turn them into sound.
 # rev: raise it when the archived `prefix` changes. Everyone then starts from
 # the new one; saved games from the old one stay in its folder, unused.
+# game: the program that exe starts as the game itself, if that one does not get
+# the keyboard without help; see kids-focus.nix.
 # window = true: run inside a 640x480 Wine desktop window, for programs that
 # draw in the corner of a modern screen instead of centering themselves.
 { pkgs }:
@@ -31,6 +33,7 @@
     dir = "KA/JSKR";
     midi = true; # without any MIDI device it hangs on its splash screen
     window = true;
+    game = "aces.exe";
   };
   jumpstart-artist = {
     name = "JumpStart Artist";

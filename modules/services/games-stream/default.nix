@@ -32,6 +32,7 @@ let
   stateDir = "/var/lib/games-stream";
 
   titles = import ../../lib/kids-titles.nix { inherit pkgs; };
+  focus = import ../../lib/kids-focus.nix { inherit pkgs; };
 
   # In the order of the buttons. fit: start it through
   # FITWIN.EXE (fitwin.c), which looks after its windows. MIDI programs always are.
@@ -98,6 +99,8 @@ let
         aconnect -l | grep -qF "$KIDS_SYNTH" && break
         sleep 0.5
       done
+    '' + lib.optionalString (t ? game) ''
+      ${focus} ${t.game} >/dev/null 2>&1 &
     '' + ''
       wine explorer /desktop=kids,640x480 ${lib.escapeShellArgs (
         lib.optional (fit || t.midi or false) ''R:\FITWIN.EXE'' ++ [ t.exe ] ++ (t.args or [ ]))}
