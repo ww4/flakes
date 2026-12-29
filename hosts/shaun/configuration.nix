@@ -147,8 +147,7 @@
   };
 
   # The kids' learning programs, from the CDs copied 2026-12-28. Left out:
-  # JumpStart Toddlers and Music Ace (not working yet) and StartWrite (needs its
-  # serial number).
+  # StartWrite, which needs its serial number.
   services.kids-programs.titles = [
     "jumpstart-kindergarten"
     "jumpstart-1st-grade"
@@ -158,6 +157,8 @@
     "readingblaster"
     "richard-scarry"
     "world-discovery"
+    "music-ace"
+    "jumpstart-toddlers"
     "getty-dubay"
   ];
 
