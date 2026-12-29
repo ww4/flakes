@@ -21,6 +21,7 @@
     ./pin-unlock.nix   # PIN at the lock screen; `sudo set-pin`
     ./touch-keyboard.nix # on-screen keyboard opens when a text field is tapped
     ../../modules/services/ble-proxy.nix
+    ../../modules/kids-programs.nix
   ];
 
   # --- Boot (systemd-boot, as the installer set it up) ---
@@ -144,6 +145,21 @@
     mac = "38:68:93:B7:5E:39";        # hci0, from `bluetoothctl show`
     allowFrom = [ "100.82.117.116" ]; # gromit's tailnet address
   };
+
+  # The kids' learning programs, from the CDs copied 2026-12-28. Left out:
+  # JumpStart Toddlers and Music Ace (not working yet) and StartWrite (needs its
+  # serial number).
+  services.kids-programs.titles = [
+    "jumpstart-kindergarten"
+    "jumpstart-1st-grade"
+    "jumpstart-kindergarten-reading"
+    "jumpstart-artist"
+    "mathblaster"
+    "readingblaster"
+    "richard-scarry"
+    "world-discovery"
+    "getty-dubay"
+  ];
 
   # --- Printing + audio (installer defaults) ---
   services.printing.enable = true;
