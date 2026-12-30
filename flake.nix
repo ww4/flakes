@@ -144,6 +144,7 @@
             ./hosts/wallace/gaming.nix # Steam, streamed with Remote Play
             ./hosts/wallace/house-radio.nix # gromit's netradio on wallace's own speakers
             ./modules/agent/comin.nix   # GitOps applier — builds nixosConfigurations.wallace
+            ./modules/agent/flakes-mirror.nix
             # sops on wallace, added 2026-11-02 for the homelab-watch heartbeat
             # key. wallace decrypts with its OWN SSH host key (modules/sops.nix
             # is host-agnostic), and is a recipient of exactly one secret — see
@@ -170,6 +171,7 @@
             ./hosts/shaun/hardware-configuration.nix
             ./hosts/shaun/configuration.nix
             ./modules/agent/comin.nix   # GitOps applier — builds nixosConfigurations.shaun
+            ./modules/agent/flakes-mirror.nix
             # Home Wi-Fi from sops: system-wide, no keyring (2026-12-13).
             sops-nix.nixosModules.sops
             ./modules/sops.nix

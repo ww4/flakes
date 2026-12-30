@@ -34,6 +34,18 @@ creation_rules:
       - age:
           - *chris_admin
           - *shaun
+  # Read-only GitHub deploy keys for the private flakes mirror: each host can
+  # read its own and nobody else's. gromit's falls under the rule below.
+  - path_regex: secrets/flakes-mirror-wallace\.yaml$
+    key_groups:
+      - age:
+          - *chris_admin
+          - *wallace
+  - path_regex: secrets/flakes-mirror-shaun\.yaml$
+    key_groups:
+      - age:
+          - *chris_admin
+          - *shaun
   - path_regex: secrets/[^/]+\.(yaml|json|env)$
     key_groups:
       - age:

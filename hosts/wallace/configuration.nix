@@ -31,6 +31,10 @@
 
   networking.hostName = "wallace";
   networking.networkmanager.enable = true;
+  # Forgejo at gromit's LAN address. The tailnet address its name resolves to is
+  # refused by the tailnet policy, which kept comin here off Forgejo from
+  # 2026-11-08 and on the GitHub mirror alone (see house-radio.nix).
+  networking.hosts."192.168.1.65" = [ "git.rosemaryacres.com" ];
   time.timeZone = "America/New_York";
 
   # Tailscale — stable identity on the tailnet (`wallace`), for management, the

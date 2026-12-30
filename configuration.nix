@@ -49,6 +49,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/agent/square-dow-secret.nix   # gromit-only: agent's Square token (DOW account, sops)
     ./modules/agent/sudo.nix
     ./modules/agent/comin.nix               # GitOps applier — rebuilds on merge to main
+    ./modules/agent/flakes-mirror.nix       # second deploy route: the private GitHub mirror, read-only key
     ./modules/agent/claude-agent-profile.nix # harness profile (shared agent-modules flake)
     ./modules/agent/digest.nix              # weekly headless digest (claude -p /catch-up -> ntfy)
     ./modules/agent/claude-config-sync.nix  # hourly pull of the synced global ~/.claude/CLAUDE.md
