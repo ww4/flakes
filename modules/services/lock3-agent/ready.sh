@@ -9,8 +9,8 @@ off() {
   exit 1
 }
 
-# API keys only. A Claude subscription token (sk-ant-oat...) is not allowed in
-# another harness and could get the account banned.
+# API keys only. Anthropic wants automated use billed per token, which an API key
+# is. A Claude subscription token (sk-ant-oat...) here would risk the account.
 if grep -qE 'sk-ant-oat|^(ANTHROPIC_TOKEN|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)=' "$keys"; then
   off "the key file holds a Claude subscription login; use an API key"
 fi

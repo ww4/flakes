@@ -5,8 +5,8 @@
 # other than Anthropic unless he picks it himself. So there is no automatic
 # fallback, and every side task is pinned (left alone, Hermes picks its own).
 #
-# API keys only. Never a Claude subscription login or claude-oauth-token here:
-# Anthropic doesn't allow those in other harnesses.
+# For Claude, API keys only: Anthropic wants automated use billed per token.
+# Never a Claude subscription login or claude-oauth-token here.
 { lib }:
 
 let
