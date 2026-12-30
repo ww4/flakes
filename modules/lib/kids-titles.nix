@@ -8,6 +8,7 @@
 # alongside it to turn them into sound.
 # rev: raise it when the archived `prefix` changes. Everyone then starts from
 # the new one; saved games from the old one stay in its folder, unused.
+# patched: programs under drive_c to refresh from the archive at every start.
 # game: the program that exe starts as the game itself, if that one does not get
 # the keyboard without help; see kids-focus.nix.
 # window = true: run inside a 640x480 Wine desktop window, for programs that
@@ -34,6 +35,9 @@
     midi = true; # without any MIDI device it hangs on its splash screen
     window = true;
     game = "aces.exe";
+    # After a pause it filled the missed time with silence far past the end of its
+    # sound buffer, and crashed when somebody came back to it.
+    patched = [ "KA/JSKR/ACES.EXE" ];
   };
   jumpstart-artist = {
     name = "JumpStart Artist";

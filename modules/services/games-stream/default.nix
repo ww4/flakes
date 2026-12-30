@@ -76,7 +76,7 @@ let
       prefix = "/config/${id}${lib.optionalString (t ? rev) "-${toString t.rev}"}";
     in
     pkgs.writeShellScript "games-stream-${id}" (''
-      export PATH=${lib.makeBinPath ([ (t.wine or wine) pkgs.coreutils pkgs.gnugrep pkgs.pulseaudio ]
+      export PATH=${lib.makeBinPath ([ (t.wine or wine) pkgs.coreutils pkgs.diffutils pkgs.gnugrep pkgs.pulseaudio ]
         ++ lib.optionals (t.midi or false) [ pkgs.fluidsynth pkgs.alsa-utils ])}
       # Set by the image for its own programs; its libraries don't load into Nix ones.
       unset LD_PRELOAD LD_LIBRARY_PATH
@@ -95,6 +95,12 @@ let
         mv "$new" "$WINEPREFIX"
       fi
       ln -sfn /files/${id}/cd "$WINEPREFIX/dosdevices/r:"
+      # Programs patched after they were installed: bring them up to date, without
+      # the new prefix (and lost saved games) that a higher `rev` means.
+      for f in ${lib.escapeShellArgs (t.patched or [ ])}; do
+        cmp -s "/files/${id}/prefix/drive_c/$f" "$WINEPREFIX/drive_c/$f" ||
+          cp --no-preserve=mode,ownership "/files/${id}/prefix/drive_c/$f" "$WINEPREFIX/drive_c/$f"
+      done
       touch "$GAMES_RUN/${id}.installed"
       cd "$WINEPREFIX/"${lib.escapeShellArg (if t ? cdDir then "dosdevices/r:/${t.cdDir}" else "drive_c/${t.dir or ""}")}
       # These programs' speech is recorded as loud as it can be, so any music on
