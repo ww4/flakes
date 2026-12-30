@@ -45,6 +45,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/homelab-heartbeat.nix # signed heartbeat to the external watcher on lock3
     ./modules/services/blpost.nix            # drop box: Chris pipes step output here instead of pasting it back
     ./modules/services/lock3-deploy.nix     # build lock3's config here and push it (lock3 cannot pull: tag:jumphost ACL)
+    ./modules/services/lock3-agent           # the Lock3 assistant (Hermes, fenced container) — OFF until both model keys are real
     ./modules/agent/skills.nix              # ~/.claude/skills = shared agent-modules skills + this site's SITE.md
     ./modules/agent/square-dow-secret.nix   # gromit-only: agent's Square token (DOW account, sops)
     ./modules/agent/sudo.nix
