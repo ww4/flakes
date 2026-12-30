@@ -55,9 +55,9 @@ let
   soundDir = "/var/lib/games-sound";
 
   wine = pkgs.wineWow64Packages.stable;
-  winepulse = import ./winepulse.nix wine;
+  winepulse = import ./winepulse wine;
   # World Discovery runs under the 32-bit-only Wine, which has its own copy.
-  winepulse32 = import ./winepulse.nix pkgs.wine;
+  winepulse32 = import ./winepulse pkgs.wine;
 
   # Wine's ALSA (MIDI) and PulseAudio drivers are identical stub files. gromit
   # deduplicates its Nix store, which makes them one file, and Wine then takes
@@ -84,6 +84,8 @@ let
       # launcher.py freezes and thaws the processes that carry this.
       export GAMES_ROLE=game
       export WINEPREFIX=${prefix} WINEDEBUG=-all
+      # Upscaled copies of the recorded sounds, if there are any: winepulse/hd.c.
+      if [ -d /files/${id}/hd ]; then export KIDS_HD=/files/${id}/hd KIDS_HD_LOG="$GAMES_RUN/${id}.hd"; fi
       export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
 
       if [ ! -d "$WINEPREFIX" ]; then
