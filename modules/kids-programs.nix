@@ -17,6 +17,7 @@ let
   wine = pkgs.wineWow64Packages.stable;
 
   titles = import ./lib/kids-titles.nix { inherit pkgs; };
+  focus = import ./lib/kids-focus.nix { inherit pkgs; };
 
   launcher = id: t: pkgs.writeShellApplication {
     name = "kids-${id}";
@@ -59,6 +60,8 @@ let
         grep -qF "FLUID Synth ($synth)" /proc/asound/seq/clients && break
         sleep 0.5
       done
+    '' + lib.optionalString (t ? game) ''
+      ${focus} ${t.game} >/dev/null 2>&1 &
     '' + ''
       ${lib.optionalString (!(t.midi or false)) "exec "}wine ${lib.optionalString (t.window or false) "explorer /desktop=kids,640x480 "}${lib.escapeShellArgs ([ t.exe ] ++ (t.args or [ ]))}
     '');

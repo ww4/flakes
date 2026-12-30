@@ -32,6 +32,7 @@ let
   stateDir = "/var/lib/games-stream";
 
   titles = import ../../lib/kids-titles.nix { inherit pkgs; };
+  focus = import ../../lib/kids-focus.nix { inherit pkgs; };
 
   # In the order of the buttons. fit: start it through
   # FITWIN.EXE (fitwin.c), which looks after its windows. MIDI programs always are.
@@ -48,7 +49,16 @@ let
     { id = "world-discovery"; sub = "Maps"; }
   ];
 
+  # TEMPORARY: keeps the last 20 minutes of each game's sound in ${soundDir}, for
+  # finding pops (Chris, 2026-12-29). Set to false to turn it off; to remove it,
+  # drop recorder.py and everything here and in launcher.py that says `record`.
+  recordSound = true;
+  soundDir = "/var/lib/games-sound";
+
   wine = pkgs.wineWow64Packages.stable;
+  winepulse = import ./winepulse.nix wine;
+  # World Discovery runs under the 32-bit-only Wine, which has its own copy.
+  winepulse32 = import ./winepulse.nix pkgs.wine;
 
   # Wine's ALSA (MIDI) and PulseAudio drivers are identical stub files. gromit
   # deduplicates its Nix store, which makes them one file, and Wine then takes
@@ -61,12 +71,12 @@ let
     done
   '';
 
-  session = { id, t, fit ? false, ... }:
+  session = { id, t, port, fit ? false, ... }:
     let
       prefix = "/config/${id}${lib.optionalString (t ? rev) "-${toString t.rev}"}";
     in
     pkgs.writeShellScript "games-stream-${id}" (''
-      export PATH=${lib.makeBinPath ([ (t.wine or wine) pkgs.coreutils pkgs.gnugrep ]
+      export PATH=${lib.makeBinPath ([ (t.wine or wine) pkgs.coreutils pkgs.gnugrep pkgs.pulseaudio ]
         ++ lib.optionals (t.midi or false) [ pkgs.fluidsynth pkgs.alsa-utils ])}
       # Set by the image for its own programs; its libraries don't load into Nix ones.
       unset LD_PRELOAD LD_LIBRARY_PATH
@@ -87,8 +97,19 @@ let
       ln -sfn /files/${id}/cd "$WINEPREFIX/dosdevices/r:"
       touch "$GAMES_RUN/${id}.installed"
       cd "$WINEPREFIX/"${lib.escapeShellArg (if t ? cdDir then "dosdevices/r:/${t.cdDir}" else "drive_c/${t.dir or ""}")}
+      # These programs' speech is recorded as loud as it can be, so any music on
+      # top of it went over the limit and crackled; at gain 0.8 most songs did
+      # that alone. Turning the whole mix down makes the room: with KG's speech
+      # over all 56 songs, clipped samples went from 1.4% to 0 (the median song).
+      # The Blasters, without a synthesizer, clip the same way.
+      # Selkies makes this output only when the page connects, so keep trying.
+      (until pactl set-sink-volume output 0.6; do sleep 1; done) 2>/dev/null &
     '' + lib.optionalString (t.midi or false) ''
-      fluidsynth -is -a pulseaudio -m alsa_seq -g 0.8 \
+      # -z, -c: its usual buffer is 1 ms, which left hundreds of gaps a minute in
+      # the music and cost PulseAudio 16% of a core. 23 ms: none, and 2%.
+      # shell.port: it listens on a port of its own and quits if that is taken, so
+      # a second game opened at the same time had no music.
+      fluidsynth -is -o shell.port=${toString (port + 100)} -a pulseaudio -m alsa_seq -g 0.5 -z 1024 -c 4 \
         ${pkgs.soundfont-fluid}/share/soundfonts/FluidR3_GM2-2.sf2 >/dev/null 2>&1 &
       # Which synthesizer is this game's: see fitwin.c.
       export KIDS_SYNTH="Synth input port ($!:0)"
@@ -98,6 +119,8 @@ let
         aconnect -l | grep -qF "$KIDS_SYNTH" && break
         sleep 0.5
       done
+    '' + lib.optionalString (t ? game) ''
+      ${focus} ${t.game} >/dev/null 2>&1 &
     '' + ''
       wine explorer /desktop=kids,640x480 ${lib.escapeShellArgs (
         lib.optional (fit || t.midi or false) ''R:\FITWIN.EXE'' ++ [ t.exe ] ++ (t.args or [ ]))}
@@ -144,6 +167,12 @@ let
       # uneven network: 14 dropouts in 40 s became 3 in a test.
       "--audio-frame-duration-ms=40"
     ];
+    record = lib.optionals recordSound [
+      "${pkgs.coreutils}/bin/env" "TZDIR=${pkgs.tzdata}/share/zoneinfo"
+      "PATH=${lib.makeBinPath [ pkgs.pulseaudio pkgs.flac ]}"
+      "${pkgs.python3}/bin/python3" "${./recorder.py}"
+      "/rec" "${config.time.timeZone}" "20" "300000000"
+    ];
     # A list keeps the order.
     order = map (g: g.id) games;
     games = lib.listToAttrs (map
@@ -182,7 +211,10 @@ in
       "/nix/store:/nix/store:ro"
       "${stateDir}/files:/files:ro"
       "${stateDir}/home:/config"
-    ] ++ map (a: "${midiDrivers}/${a}.drv:${wine}/lib/wine/${a}-windows/winealsa.drv:ro") [ "i386" "x86_64" ];
+    ] ++ map (a: "${midiDrivers}/${a}.drv:${wine}/lib/wine/${a}-windows/winealsa.drv:ro") [ "i386" "x86_64" ]
+      ++ [ "${winepulse}/winepulse.so:${wine}/lib/wine/x86_64-unix/winepulse.so:ro" ]
+      ++ [ "${winepulse32}/winepulse.so:${pkgs.wine}/lib/wine/i386-unix/winepulse.so:ro" ]
+      ++ lib.optional recordSound "${soundDir}:/rec";
     extraOptions = [
       "--init" # reaps what the Wine programs leave behind
       "--cap-drop=ALL"
@@ -202,7 +234,7 @@ in
     "d ${stateDir}       0755 root   root  -"
     "d ${stateDir}/files 0755 claude users -" # filled by the agent
     "d ${stateDir}/home  0750 911    911   -" # saved games live here
-  ];
+  ] ++ lib.optional recordSound "d ${soundDir} 2750 911 users -"; # the agent reads it
 
   services.nginx.virtualHosts.${host} = {
     forceSSL = true;
