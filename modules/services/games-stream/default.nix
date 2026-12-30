@@ -8,8 +8,7 @@
 # session per game when it is opened. A session is Selkies (streams a 640x480
 # screen and its sound to the page, stretched to fit) with the program running
 # under Wine. nginx sends /play/<id>/ to that session and the rest to the
-# launcher. What each program needs is in modules/lib/kids-titles.nix, shared
-# with the installed copies on shaun (modules/kids-programs.nix).
+# launcher. What each program needs is in modules/lib/kids-titles.nix.
 #
 # The program files are copyrighted, so they are not in this repo or the Nix
 # store: the agent copies them from the pool archive to ${stateDir}/files/<id>

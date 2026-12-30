@@ -1,6 +1,5 @@
-# The kids' old learning programs: what each one needs to run. Shared by
-# modules/kids-programs.nix (installed, on shaun) and
-# modules/services/games-stream.nix (in a browser, from gromit).
+# The kids' old learning programs: what each one needs to run, for
+# modules/services/games-stream (played in a browser, from gromit).
 #
 # exe, args: the Windows command. dir: the folder to start it in, under the
 # prefix's drive_c. cdDir: start it in this folder of its disc (R:) instead.
@@ -10,8 +9,6 @@
 # the new one; saved games from the old one stay in its folder, unused.
 # game: the program that exe starts as the game itself, if that one does not get
 # the keyboard without help; see kids-focus.nix.
-# window = true: run inside a 640x480 Wine desktop window, for programs that
-# draw in the corner of a modern screen instead of centering themselves.
 { pkgs }:
 
 {
@@ -32,14 +29,12 @@
     exe = ''C:\KA\JSKR\JSKR.EXE'';
     dir = "KA/JSKR";
     midi = true; # without any MIDI device it hangs on its splash screen
-    window = true;
     game = "aces.exe";
   };
   jumpstart-artist = {
     name = "JumpStart Artist";
     exe = ''C:\Program Files (x86)\Knowledge Adventure\JSARTIST\jsartist.exe'';
     dir = "Program Files (x86)/Knowledge Adventure/JSARTIST";
-    window = true;
   };
   # The archived Blaster discs carry a small replacement for their SmartHeap
   # memory library, which crashes under Wine. They look for their help files (the
@@ -82,7 +77,6 @@
     exe = ''C:\KA\TODDLER\TODDLER.EXE'';
     dir = "KA/TODDLER";
     midi = true;
-    window = true;
   };
   # The burned disc was named "Music_Ace"; the program wants "Music Ace", so
   # that is the name in the archived copy's .windows-label.
@@ -91,9 +85,6 @@
     exe = ''C:\Program Files (x86)\Harmonic Vision\Music Ace\MusicAce.exe'';
     dir = "Program Files (x86)/Harmonic Vision/Music Ace";
     midi = true;
-    # Without its own window it hangs on its logo when the PC is slow to start
-    # it, such as the first time after a reboot.
-    window = true;
   };
   # Seven PDF workbooks; just opens the folder.
   getty-dubay = { name = "Getty-Dubay Handwriting Books"; folder = true; };
