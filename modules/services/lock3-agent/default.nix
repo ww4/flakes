@@ -21,8 +21,14 @@
 #     LAN, the tailnet (and client sites behind it), other containers and
 #     this host are dropped. See lock3-agent-fence.
 #   * Rights: no capabilities once it drops from root, no-new-privileges.
-#   * Settings: hermes-config.nix is mounted at /etc/hermes, Hermes's managed
-#     scope, which wins over anything the agent writes to its own config.
+#   * Settings: mounted read-only at /etc/hermes, Hermes's managed scope, which
+#     wins over anything the agent writes to its own config. The main model
+#     is one of them, so no model can change which model it is. Only a person with
+#     sudo here can (`lock3-agent model`, `lock3-agent reset`).
+#   * Plugins and hooks: read-only too. lock3-record, from the playbook,
+#     records the model id the provider reports and stops any chat whose model
+#     hasn't passed the main model test. Hermes puts a reopened chat back on whatever
+#     model it had before, so the setting alone would not be enough.
 { config, lib, pkgs, ... }:
 
 let
@@ -37,9 +43,45 @@ let
   modelKeys = config.sops.secrets."lock3-agent-models".path;
   unit = "docker-lock3-agent";
 
-  managed = pkgs.runCommand "lock3-agent-hermes-managed" { } ''
-    install -Dm444 ${pkgs.writeText "config.yaml" (builtins.toJSON (import ./hermes-config.nix { inherit lib; }))} \
-      $out/config.yaml
+  managedDir = "${stateDir}/managed";
+
+  # The settings Hermes can't change. `lock3-agent-admin regen` copies them to
+  # managedDir, with Chris's choice of main model filled in, at every start.
+  defaults = pkgs.writeText "lock3-agent-hermes.json"
+    (builtins.toJSON (import ./hermes-config.nix { inherit lib; }));
+
+  adminScript = pkgs.writeShellApplication {
+    name = "lock3-agent-admin";
+    runtimeInputs = [ pkgs.jq pkgs.coreutils pkgs.docker pkgs.systemd ];
+    runtimeEnv = {
+      DEFAULTS = defaults;
+      MANAGED_DIR = managedDir;
+      AGENT_UID = id;
+      UNIT = "${unit}.service";
+    };
+    text = builtins.readFile ./admin.sh;
+  };
+  # Only usable once its tests pass, the reset-from-a-weak-model one included.
+  admin = pkgs.runCommand "lock3-agent-admin"
+    { nativeBuildInputs = [ pkgs.jq ]; meta.mainProgram = "lock3-agent-admin"; } ''
+    ADMIN=${./admin.sh} DEFAULTS=${defaults} bash -euo pipefail ${./test-admin.sh}
+    mkdir -p $out/bin
+    ln -s ${lib.getExe adminScript} $out/bin/
+  '';
+
+  # Everything Hermes may load as a plugin. advanced-delegation is Nous's own,
+  # at the commit the v1.1.2 catalog lists: it lets the agent choose a model per
+  # helper job, by name, from the list in hermes-config.nix and nothing else.
+  # It has no Python dependencies and makes no network calls of its own.
+  officialPlugins = pkgs.fetchFromGitHub {
+    owner = "NousResearch";
+    repo = "hermes-official-plugins";
+    rev = "efc918ec5612d89ed4ef1788556b5a130f1c10ae";
+    hash = "sha256-NUVQSF/1MSgchiSCLiZLU21hLcFf2w8oDKn5kSw37xg=";
+  };
+  plugins = pkgs.runCommand "lock3-agent-plugins" { } ''
+    mkdir -p $out/lock3-record # filled by a mount from the playbook
+    cp -r ${officialPlugins}/advanced-delegation $out/
   '';
 
   # Its own nftables table, so neither Docker nor the NixOS firewall rewrites
@@ -70,15 +112,28 @@ let
     text = builtins.readFile ./ready.sh;
   };
 
+  # lock3-agent                 talk to it
+  # lock3-agent whoami          which model answered last, from the record
+  # lock3-agent model [NAME]    show or change the main model (must pass a test)
+  # lock3-agent reset           back to the known-good main model and list
+  # lock3-agent drill [NAME]    the routine jobs on one cheap model
   cli = pkgs.writeShellApplication {
     name = "lock3-agent";
     text = ''
+      sudo=/run/wrappers/bin/sudo
+      case "''${1:-}" in
+        model|reset|drill) exec "$sudo" ${lib.getExe admin} "$@" ;;
+      esac
       if ! /run/current-system/sw/bin/systemctl is-active --quiet ${unit}; then
         echo "The Lock3 agent is off. Why:" >&2
         /run/current-system/sw/bin/journalctl -u ${unit} -n 3 --no-pager -o cat >&2 || true
         exit 1
       fi
-      exec /run/wrappers/bin/sudo ${pkgs.docker}/bin/docker exec -it lock3-agent hermes "$@"
+      if [ "''${1:-}" = whoami ]; then
+        exec "$sudo" ${pkgs.docker}/bin/docker exec --user ${toString id}:${toString id} lock3-agent \
+          python3 /playbook/tools/whoami.py
+      fi
+      exec "$sudo" ${pkgs.docker}/bin/docker exec -it lock3-agent hermes "$@"
     '';
   };
 in
@@ -176,6 +231,7 @@ in
   };
 
   systemd.services.${unit} = {
+    preStart = lib.mkBefore "${lib.getExe admin} regen";
     after = [ "lock3-agent-fence.service" "lock3-agent-net.service" ];
     requires = [ "lock3-agent-fence.service" "lock3-agent-net.service" ];
     serviceConfig.ExecCondition = "${lib.getExe ready} ${modelKeys} ${playbook}";
@@ -202,7 +258,10 @@ in
       "${home}:${home}"
       "${playbook}:/playbook:ro"
       "${playbook}/SOUL.md:/opt/data/SOUL.md:ro"
-      "${managed}:/etc/hermes:ro"
+      "${managedDir}:/etc/hermes:ro"
+      "${plugins}:/opt/data/plugins:ro"
+      "${playbook}/hermes-plugin/lock3-record:/opt/data/plugins/lock3-record:ro"
+      "${pkgs.emptyDirectory}:/opt/data/hooks:ro"
     ];
     extraOptions = [
       "--network=${net}"

@@ -4,11 +4,14 @@
 # Data rule until Chris decides otherwise: nothing goes to a model or service
 # other than Anthropic unless he picks it himself. So there is no automatic
 # fallback, and every side task is pinned (left alone, Hermes picks its own).
+#
+# API keys only. Never a Claude subscription login or claude-oauth-token here:
+# Anthropic doesn't allow those in other harnesses.
 { lib }:
 
 let
   routine = { provider = "anthropic"; model = "claude-haiku-5-5"; };
-  chef = { provider = "anthropic"; model = "claude-sonnet-5-6"; };
+  main = { provider = "anthropic"; model = "claude-sonnet-5-6"; };
   hard = { provider = "anthropic"; model = "claude-opus-5-6"; };
   backup = { provider = "openrouter"; model = "z-ai/glm-5.3"; };
 
@@ -20,13 +23,26 @@ let
   ];
 in
 {
-  model = { inherit (chef) provider; default = chef.model; base_url = ""; };
-  model_aliases = { inherit routine chef hard backup; }; # /model hard
+  model = { inherit (main) provider; default = main.model; base_url = ""; };
+  # Approved models, for `lock3-agent model NAME` and `lock3-agent drill NAME`.
+  model_aliases = { inherit main routine hard backup; };
   fallback_providers = [ ];
 
-  delegation = routine // {
+  # Helpers: the agent picks one of these names per job. Not GLM (`backup`)
+  # until Chris says client details may go there.
+  delegation = {
+    backend = "model_map";
+    backends.model_map = {
+      default = "routine";
+      options = [
+        (routine // { name = "routine"; description = "Cheap. Lookups, summaries, sorting, tidying notes, first drafts."; })
+        (main // { name = "main"; description = "Careful everyday work, when routine got it wrong twice."; })
+        (hard // { name = "hard"; description = "Expensive. Hard faults, security questions, anything hard to undo."; })
+      ];
+    };
     fallback_providers = [ ];
     max_concurrent_children = 3;
+    max_spawn_depth = 1; # helpers don't start helpers
     subagent_auto_approve = false;
   };
 
@@ -58,7 +74,15 @@ in
   # would see whatever it searches for. Off until Chris picks one.
   web = { keyless_fallback = false; keyless_rescue = false; };
 
-  plugins = { auto_update_check_hours = 0; auto_apply = false; };
+  plugins = {
+    enabled = [
+      "lock3-record" # labels every answer, stops the wrong main model
+      "advanced-delegation" # a model per helper job
+    ];
+    disabled = [ ]; # pinned too: this list beats `enabled`, and the agent can write it
+    auto_update_check_hours = 0;
+    auto_apply = false;
+  };
   updates.check = false; # versions change here, by pull request
   telemetry.shared_metrics = { enabled = false; send = false; };
   display.prompt_suggestions = false; # one paid request each
