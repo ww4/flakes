@@ -137,7 +137,14 @@ static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out
         if (same < min(n, HD_WIN) && i < n)
         {
             struct hd_state t = *s;
-            if (hd_find(&t, buf, n)) { *s = t; same = hd_same(&hd_files[s->file], s->pos, buf, n); jump = TRUE; }
+            if (hd_find(&t, buf, n))
+            {
+                const struct hd_file *h = &hd_files[t.file];
+                size_t from = (size_t)t.pos * h->ratio * 2 & ~(size_t)4095, end = (size_t)h->len * h->ratio * 2;
+                *s = t; same = hd_same(h, s->pos, buf, n); jump = TRUE;
+                /* read the next few seconds from the disk before they are needed */
+                madvise((char *)h->hd + from, min((size_t)1 << 20, end - from), MADV_WILLNEED);
+            }
             else if (!same) { jump = s->file >= 0; s->file = -1; }
         }
         hit = same > 0;
