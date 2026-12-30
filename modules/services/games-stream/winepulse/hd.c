@@ -4,8 +4,12 @@
  * without a header) and <name>.hd (the same sounds, 44.1 kHz 16-bit at half level,
  * exactly 44100/rate samples for each one in .src). When the game plays 8-bit mono
  * sound, each block is looked up in the .src files, and the matching piece of the .hd
- * file goes to PulseAudio instead. A block that is not found (sounds the game mixed
- * itself, say) is played as it is. Either way it takes exactly the same time. */
+ * file goes to PulseAudio instead.
+ *
+ * Some games add several sounds together themselves. The sounds being played ("voices")
+ * are followed; what the game sent minus those is looked up as well, and if it is in the
+ * files too, it is one more voice. Whatever is left over is played as it is, on top of
+ * the better copies. All of it takes exactly the same time as the original. */
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -17,7 +21,9 @@
 #define HD_FILES 128
 
 struct hd_file { const BYTE *src; const short *hd; UINT32 len; UINT32 ratio; };
-struct hd_state { UINT32 ratio; int file; UINT32 pos; float last, prev; UINT64 hits, misses; };
+#define HD_VOICES 4
+struct hd_voice { int file; UINT32 pos; };
+struct hd_state { UINT32 ratio; int count; struct hd_voice v[HD_VOICES]; float last, prev, step; int bias; UINT64 hits, misses; };
 
 static struct hd_file hd_files[HD_FILES];
 static int hd_count = -1;
@@ -104,7 +110,8 @@ static UINT32 hd_same(const struct hd_file *h, UINT32 pos, const BYTE *buf, UINT
     return i;
 }
 
-static BOOL hd_find(struct hd_state *s, const BYTE *buf, UINT32 n)
+/* The place in the files that buf[0..n) comes from. */
+static BOOL hd_find(UINT32 ratio, struct hd_voice *v, const BYTE *buf, UINT32 n)
 {
     UINT32 i, slot, best = 0; int tries;
     for (i = 0; i + HD_WIN <= n; i++)
@@ -113,69 +120,149 @@ static BOOL hd_find(struct hd_state *s, const BYTE *buf, UINT32 n)
         for (tries = 0, slot = hd_hash(buf + i) & hd_mask; hd_table[slot] && tries < 24; slot = (slot + 1) & hd_mask, tries++)
         {
             int f = hd_table[slot] >> 25; UINT32 at = ((hd_table[slot] & 0x1ffffff) - 1) * HD_WIN, same;
-            if (hd_files[f].ratio != s->ratio || at < i || memcmp(hd_files[f].src + at, buf + i, HD_WIN)) continue;
+            if (hd_files[f].ratio != ratio || at < i || memcmp(hd_files[f].src + at, buf + i, HD_WIN)) continue;
             same = hd_same(&hd_files[f], at - i, buf, n);   /* must hold from the start of the block */
-            if (same > best) { best = same; s->file = f; s->pos = at - i; }
+            if (same > best) { best = same; v->file = f; v->pos = at - i; }
         }
         if (best == n) return TRUE;
         if (best) break;
     }
-    return best >= HD_WIN;
+    if (best < HD_WIN) return FALSE;
+    return TRUE;
+}
+
+static void hd_read_ahead(const struct hd_voice *v)
+{
+    const struct hd_file *h = &hd_files[v->file];
+    size_t from = (size_t)v->pos * h->ratio * 2 & ~(size_t)4095, end = (size_t)h->len * h->ratio * 2;
+    madvise((char *)h->hd + from, min((size_t)1 << 20, end - from), MADV_WILLNEED);
+}
+
+/* Games that add sounds together can be off by one for each (127 taken for the middle),
+ * so "just these voices" allows a constant difference of 0 to HD_VOICES - 1: the bias. */
+
+/* What the voices in the set add up to at offset i, as the game would have sent it. */
+static int hd_sum(const struct hd_state *s, UINT32 set, UINT32 i)
+{
+    int k, sum = 0;
+    for (k = 0; k < s->count; k++)
+        if (set >> k & 1 && s->v[k].pos + i < hd_files[s->v[k].file].len) sum += hd_files[s->v[k].file].src[s->v[k].pos + i] - 128;
+    return sum;
+}
+
+/* Is buf[0..) just these voices? Returns for how long. */
+static UINT32 hd_known(const struct hd_state *s, UINT32 set, const BYTE *buf, UINT32 n, int *bias)
+{
+    int b = buf[0] - 128 - hd_sum(s, set, 0);
+    UINT32 i;
+    if (b < 0 || b >= HD_VOICES) b = *bias;
+    *bias = b;
+    for (i = 0; i < n; i++)
+    {
+        int v = hd_sum(s, set, i) + 128 + b;
+        if (buf[i] != (v < 0 ? 0 : v > 255 ? 255 : v)) break;
+    }
+    return i;
+}
+
+/* buf minus the voices in the set; returns its energy. */
+static UINT64 hd_rest(const struct hd_state *s, UINT32 set, const BYTE *buf, UINT32 n, int bias, BYTE *rest)
+{
+    UINT64 e = 0; UINT32 i;
+    for (i = 0; i < n; i++)
+    {
+        int v = buf[i] - bias - hd_sum(s, set, i);
+        rest[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+        e += (rest[i] - 128) * (rest[i] - 128);
+    }
+    return e;
+}
+
+static void hd_keep(struct hd_state *s, UINT32 set)
+{
+    int k, n = 0;
+    for (k = 0; k < s->count; k++) if (set >> k & 1) s->v[n++] = s->v[k];
+    s->count = n;
 }
 
 /* n input bytes to n * ratio floats. */
 static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out)
 {
-    float step;
-    UINT32 i, j, k;
     UINT64 before = s->hits + s->misses;
 
     while (n)
     {
-        UINT32 same = s->file >= 0 ? hd_same(&hd_files[s->file], s->pos, buf, n) : 0, take;
-        BOOL jump = FALSE, hit;
-        for (i = 0; i < n && buf[i] == 0x80; i++) ;
-        if (same < min(n, HD_WIN) && i < n)
-        {
-            struct hd_state t = *s;
-            if (hd_find(&t, buf, n))
-            {
-                const struct hd_file *h = &hd_files[t.file];
-                size_t from = (size_t)t.pos * h->ratio * 2 & ~(size_t)4095, end = (size_t)h->len * h->ratio * 2;
-                *s = t; same = hd_same(h, s->pos, buf, n); jump = TRUE;
-                /* read the next few seconds from the disk before they are needed */
-                madvise((char *)h->hd + from, min((size_t)1 << 20, end - from), MADV_WILLNEED);
-            }
-            else if (!same) { jump = s->file >= 0; s->file = -1; }
-        }
-        hit = same > 0;
-        if (hit) take = same;
+        BYTE rest[512];
+        UINT32 all = (1u << s->count) - 1, take = min(n, (UINT32)sizeof(rest)), same, i, j;
+        BOOL changed = FALSE;
+        int k, b, t, bias = s->bias;
+
+        same = hd_known(s, all, buf, take, &bias);
+        if (same) { take = same; s->bias = bias; memset(rest, 0x80, take); }
         else
         {
-            /* Not one of ours, or silence between clips: up to where one may start. */
-            take = i ? i : n;
-            if (!i) for (j = 1; j + HD_WIN <= n; j++)
+            /* Something started or stopped. In order: a new sound on top of the others,
+             * one of them stopped (and maybe another started), all of them stopped. */
+            UINT32 sets[HD_VOICES + 2], best = all; int c = 0;
+            UINT64 e, least;
+            struct hd_voice v;
+
+            sets[c++] = all;
+            if (s->count > 1) for (k = 0; k < s->count; k++) sets[c++] = all & ~(1u << k);
+            if (s->count) sets[c++] = 0;
+            for (k = 0; k < c; k++)
             {
-                struct hd_state t = *s;
-                if (buf[j - 1] == 0x80 && buf[j] != 0x80 && hd_find(&t, buf + j, n - j)) { take = j; break; }
+                int playing = __builtin_popcount(sets[k]);
+                if (k && hd_known(s, sets[k], buf, take, &bias) == take) { hd_keep(s, sets[k]); changed = TRUE; break; }
+                if (playing == HD_VOICES) continue;
+                for (t = 0; t < HD_VOICES && !changed; t++)
+                {
+                    b = (playing + t) % HD_VOICES;           /* the likely one first */
+                    hd_rest(s, sets[k], buf, take, b, rest);
+                    if (!hd_find(s->ratio, &v, rest, take)) continue;
+                    hd_keep(s, sets[k]); s->v[s->count++] = v; bias = b; hd_read_ahead(&v); changed = TRUE;
+                }
+                if (changed) break;
             }
+            if (changed) s->bias = bias;
+            if (changed && hd_known(s, (1u << s->count) - 1, buf, take, &bias)) { s->step = 1e9f; continue; }
+            /* Not in the files: play the rest as it is. Drop voices that only make it louder. */
+            all = (1u << s->count) - 1;
+            least = hd_rest(s, all, buf, take, s->bias, rest);
+            for (best = all, k = 1; k < c && !changed; k++)
+                if ((e = hd_rest(s, sets[k], buf, take, s->bias, rest)) * 2 < least) { least = e; best = sets[k]; }
+            if (best != all) { hd_keep(s, best); s->step = 1e9f; }
+            hd_rest(s, (1u << s->count) - 1, buf, take, s->bias, rest);
         }
-        step = 0;
+
         for (i = 0; i < take; i++)
         {
-            float v = (buf[i] - 128) / 128.0f;
-            for (k = 0; k < s->ratio; k++)
+            float v = (rest[i] - 128) / 128.0f;
+            for (j = 0; j < s->ratio; j++)
             {
-                float y = hit ? hd_files[s->file].hd[(size_t)(s->pos + i) * s->ratio + k] / 16384.0f
-                              : s->prev + (v - s->prev) * (k + 1) / s->ratio;
-                if (!i && !k && jump) step = s->last - y;    /* no click where the two meet */
-                *out++ = y + step;
-                s->last = y + step;
-                step *= 0.985f;
+                float y = s->prev + (v - s->prev) * (j + 1) / s->ratio;
+                for (k = 0; k < s->count; k++)
+                {
+                    const struct hd_file *h = &hd_files[s->v[k].file];
+                    if (s->v[k].pos + i < h->len) y += h->hd[(size_t)(s->v[k].pos + i) * s->ratio + j] / 16384.0f;
+                }
+                if (s->step == 1e9f) s->step = s->last - y;    /* no click where two sources meet */
+                s->last = *out++ = y + s->step;
+                s->step *= 0.985f;
             }
             s->prev = v;
         }
-        if (hit) { s->pos += take; s->hits += take; } else s->misses += take;
+        for (i = 0, j = 0; i < take; i++) j += rest[i] != 0x80;
+        s->misses += j; s->hits += take - j;
+        /* Move on, and forget voices that have ended: nothing more for 0.1 s. */
+        for (k = 0, all = 0; k < s->count; k++)
+        {
+            const struct hd_file *h = &hd_files[s->v[k].file];
+            s->v[k].pos += take;
+            for (i = 0; i < 2048 && s->v[k].pos + i < h->len && h->src[s->v[k].pos + i] == 0x80; i++) ;
+            if (i < 2048 && s->v[k].pos + i < h->len) all |= 1u << k;
+        }
+        hd_keep(s, all);
         buf += take; n -= take;
     }
     /* Some games keep one stream open all the time: a line every 10 seconds. */

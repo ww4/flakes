@@ -13,7 +13,7 @@
      EDataFlow dataflow;
  
      pa_stream *stream;
-@@ -1062,7 +1066,14 @@
+@@ -1062,7 +1066,13 @@
  
      ret = InterlockedIncrement(&number);
      sprintf(buffer, "audio stream #%i", ret);
@@ -21,7 +21,6 @@
 +    if (stream->dataflow == eRender && (stream->hd.ratio = hd_ratio(&stream->ss)))
 +    {
 +        pa_sample_spec out = { PA_SAMPLE_FLOAT32LE, HD_RATE, 1 };
-+        stream->hd.file = -1;
 +        stream->stream = pa_stream_new(pulse_ctx, buffer, &out, &stream->map);
 +    }
 +    else
@@ -29,7 +28,7 @@
  
      if (!stream->stream) {
          WARN("pa_stream_new returned error %i\n", pa_context_errno(pulse_ctx));
-@@ -1078,6 +1089,13 @@
+@@ -1078,6 +1088,13 @@
      attr.tlength = period_bytes * 3;
      attr.maxlength = stream->bufsize_frames * pa_frame_size(&stream->ss);
      attr.prebuf = pa_frame_size(&stream->ss);
@@ -43,7 +42,7 @@
      dump_attr(&attr);
  
      /* If specific device was requested, use it exactly */
-@@ -1264,6 +1282,12 @@
+@@ -1264,6 +1281,12 @@
              pulse_cond_wait();
      }
      pa_stream_unref(stream->stream);
@@ -56,7 +55,7 @@
      pulse_unlock();
  
      if (stream->tmp_buffer) {
-@@ -1281,7 +1305,21 @@
+@@ -1281,7 +1304,21 @@
      return STATUS_SUCCESS;
  }
  
@@ -79,7 +78,7 @@
  {
      const float *vol = stream->vol;
      UINT32 i, channels, mute = 0;
-@@ -1417,7 +1455,7 @@
+@@ -1417,7 +1454,7 @@
      }
  
  write:
@@ -88,7 +87,7 @@
  }
  
  static void pulse_write(struct pulse_stream *stream)
-@@ -1427,6 +1465,8 @@
+@@ -1427,6 +1464,8 @@
      BYTE *buf = stream->local_buffer + stream->pa_offs_bytes;
      UINT32 bytes = pa_stream_writable_size(stream->stream);
  
@@ -97,7 +96,7 @@
      if (stream->just_underran)
      {
          /* prebuffer with silence if needed */
-@@ -1434,8 +1474,8 @@
+@@ -1434,8 +1473,8 @@
              to_write = bytes - stream->pa_held_bytes;
              TRACE("prebuffering %u frames of silence\n",
                      (int)(to_write / pa_frame_size(&stream->ss)));
@@ -108,7 +107,7 @@
              free(buf);
          }
  
-@@ -2222,7 +2262,7 @@
+@@ -2222,7 +2261,7 @@
      }
      attr = pa_stream_get_buffer_attr(stream->stream);
      if (stream->dataflow == eRender)
@@ -117,7 +116,7 @@
      else
          lat = attr->fragsize / pa_frame_size(&stream->ss);
      *params->latency = (lat * 10000000) / stream->ss.rate + stream->def_period;
-@@ -2387,7 +2427,7 @@
+@@ -2387,7 +2426,7 @@
      new_ss = stream->ss;
      new_ss.rate = params->rate;
  
