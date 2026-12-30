@@ -9,9 +9,12 @@
   html, body { height: 100%; overflow: hidden; background: #000; }
   iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity .4s; }
   iframe.on { opacity: 1; }
-  #home { position: fixed; top: 10px; right: 10px; z-index: 2; width: 46px; height: 46px; border-radius: 50%;
+  #home, #keys { position: fixed; top: 10px; right: 10px; z-index: 2; width: 46px; height: 46px; border-radius: 50%;
     display: grid; place-items: center; background: rgba(31, 47, 84, .75); color: #fff; opacity: .55; }
-  #home:hover, #home:focus-visible { opacity: 1; outline: 3px solid var(--pop); }
+  #keys { display: none; top: 68px; padding: 0; border: 0; touch-action: manipulation; }
+  #keys.touch { display: grid; }
+  #keys.open { background: var(--pop); color: #14213d; opacity: 1; }
+  #home:hover, #home:focus-visible, #keys:focus-visible { opacity: 1; outline: 3px solid var(--pop); }
   #wait { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 24px;
     background: var(--bg); text-align: center; transition: opacity .4s; }
   #wait img { width: min(320px, 70vw); aspect-ratio: 4 / 3; object-fit: cover; border-radius: 20px; animation: pulse 1.8s ease-in-out infinite; }
@@ -23,6 +26,7 @@
 <iframe id="game" title="{{name}}" allow="autoplay; fullscreen"></iframe>
 <div id="wait"><img src="/cover/{{id}}.png" alt=""><div id="say">Starting {{name}}…</div></div>
 <a id="home" href="/" aria-label="Home" title="Home"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.8V20h13V9.8"/></svg></a>
+<button id="keys" type="button" aria-label="Keyboard" title="Keyboard"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12.5" rx="2.5"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M8 14.7h8"/></svg></button>
 <script>
 const id = "{{id}}", name = document.title;
 const game = document.getElementById("game"), wait = document.getElementById("wait"), say = document.getElementById("say");
@@ -48,6 +52,33 @@ async function state() {
     if (s.state === "stopped") return location.replace("/");
   }
 })();
+// Phones and tablets: the games' name screens are only pictures of a text field, so
+// no keyboard opens for them. This button opens it, through the text box that the
+// streaming client keeps for this. It must happen during the tap itself (iPhone).
+const keys = document.getElementById("keys");
+const box = () => game.contentDocument && game.contentDocument.getElementById("keyboard-input-assist");
+const typing = () => !!box() && document.activeElement === game && game.contentDocument.activeElement === box();
+if (navigator.maxTouchPoints > 0) keys.classList.add("touch");
+let wasOpen = false;
+keys.addEventListener("pointerdown", e => { wasOpen = typing(); e.preventDefault(); });
+keys.addEventListener("click", () => {
+  const b = box();
+  if (!b) return;
+  if (wasOpen) { b.blur(); game.contentWindow.focus(); }
+  else { b.removeAttribute("aria-hidden"); b.value = ""; game.contentWindow.focus(); b.focus({ preventScroll: true }); }
+  keys.classList.toggle("open", typing());
+});
+setInterval(() => keys.classList.toggle("open", typing()), 500);
+// The keyboard covers the bottom of the page: keep the game in what is left.
+if (window.visualViewport) {
+  const fit = () => {
+    const v = visualViewport, open = innerHeight - v.height > 120 && v.scale < 1.05;
+    game.style.height = open ? v.height + "px" : "";
+    game.style.top = open ? v.offsetTop + "px" : "";
+  };
+  visualViewport.addEventListener("resize", fit);
+  visualViewport.addEventListener("scroll", fit);
+}
 // Coming back with the browser's Back button: start over, the game may be closed.
 addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 </script>
