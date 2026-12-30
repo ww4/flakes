@@ -128,6 +128,7 @@ static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out
 {
     float step;
     UINT32 i, j, k;
+    UINT64 before = s->hits + s->misses;
 
     while (n)
     {
@@ -176,5 +177,12 @@ static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out
         }
         if (hit) { s->pos += take; s->hits += take; } else s->misses += take;
         buf += take; n -= take;
+    }
+    /* Some games keep one stream open all the time: a line every 10 seconds. */
+    if (hd_log && before / 220500 != (s->hits + s->misses) / 220500)
+    {
+        fprintf(hd_log, "stream %p: %llu samples swapped, %llu as they were so far\n", (void *)s,
+                (unsigned long long)s->hits, (unsigned long long)s->misses);
+        fflush(hd_log);
     }
 }
