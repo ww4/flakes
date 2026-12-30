@@ -146,9 +146,12 @@
   };
 
   # The kids' learning programs were installed here 2026-12-28. Chris, 12-29: use
-  # them in the browser instead (games.rosemaryacres.com). This clears the copies
-  # they left in Chris's home; drop the line once it has run.
-  systemd.tmpfiles.rules = [ "R /home/chris/.local/share/kids-programs - - - - -" ];
+  # them in the browser instead (games.rosemaryacres.com). This clears the
+  # installed files and the copies in Chris's home; drop it once it has run.
+  systemd.tmpfiles.rules = [
+    "R /var/lib/kids-programs - - - - -"
+    "R /home/chris/.local/share/kids-programs - - - - -"
+  ];
 
   # --- Printing + audio (installer defaults) ---
   services.printing.enable = true;
