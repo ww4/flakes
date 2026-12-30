@@ -1,0 +1,128 @@
+--- a/dlls/winepulse.drv/pulse.c
++++ b/dlls/winepulse.drv/pulse.c
+@@ -54,8 +54,12 @@
+     phys_device_bus_usb
+ };
+ 
++#include "hd.c"
++
+ struct pulse_stream
+ {
++    struct hd_state hd;
++
+     EDataFlow dataflow;
+ 
+     pa_stream *stream;
+@@ -1062,7 +1066,14 @@
+ 
+     ret = InterlockedIncrement(&number);
+     sprintf(buffer, "audio stream #%i", ret);
+-    stream->stream = pa_stream_new(pulse_ctx, buffer, &stream->ss, &stream->map);
++    if (stream->dataflow == eRender && (stream->hd.ratio = hd_ratio(&stream->ss)))
++    {
++        pa_sample_spec out = { PA_SAMPLE_FLOAT32LE, HD_RATE, 1 };
++        stream->hd.file = -1;
++        stream->stream = pa_stream_new(pulse_ctx, buffer, &out, &stream->map);
++    }
++    else
++        stream->stream = pa_stream_new(pulse_ctx, buffer, &stream->ss, &stream->map);
+ 
+     if (!stream->stream) {
+         WARN("pa_stream_new returned error %i\n", pa_context_errno(pulse_ctx));
+@@ -1078,6 +1089,13 @@
+     attr.tlength = period_bytes * 3;
+     attr.maxlength = stream->bufsize_frames * pa_frame_size(&stream->ss);
+     attr.prebuf = pa_frame_size(&stream->ss);
++    if (stream->hd.ratio)
++    {
++        attr.minreq = attr.fragsize *= stream->hd.ratio * sizeof(float);
++        attr.tlength *= stream->hd.ratio * sizeof(float);
++        attr.maxlength *= stream->hd.ratio * sizeof(float);
++        attr.prebuf *= stream->hd.ratio * sizeof(float);
++    }
+     dump_attr(&attr);
+ 
+     /* If specific device was requested, use it exactly */
+@@ -1264,6 +1282,12 @@
+             pulse_cond_wait();
+     }
+     pa_stream_unref(stream->stream);
++    if (hd_log && stream->hd.ratio && stream->hd.hits + stream->hd.misses)
++    {
++        fprintf(hd_log, "stream %u Hz: %llu samples swapped, %llu as they were\n", stream->ss.rate,
++                (unsigned long long)stream->hd.hits, (unsigned long long)stream->hd.misses);
++        fflush(hd_log);
++    }
+     pulse_unlock();
+ 
+     if (stream->tmp_buffer) {
+@@ -1281,7 +1305,21 @@
+     return STATUS_SUCCESS;
+ }
+ 
+-static int write_buffer(const struct pulse_stream *stream, BYTE *buffer, UINT32 bytes)
++static int stream_write(struct pulse_stream *stream, BYTE *buffer, UINT32 bytes)
++{
++    float *out;
++    int ret;
++
++    if (!stream->hd.ratio)
++        return pa_stream_write(stream->stream, buffer, bytes, NULL, 0, PA_SEEK_RELATIVE);
++    if (!(out = malloc(bytes * stream->hd.ratio * sizeof(*out)))) return -1;
++    hd_convert(&stream->hd, buffer, bytes, out);
++    ret = pa_stream_write(stream->stream, out, bytes * stream->hd.ratio * sizeof(*out), NULL, 0, PA_SEEK_RELATIVE);
++    free(out);
++    return ret;
++}
++
++static int write_buffer(struct pulse_stream *stream, BYTE *buffer, UINT32 bytes)
+ {
+     const float *vol = stream->vol;
+     UINT32 i, channels, mute = 0;
+@@ -1417,7 +1455,7 @@
+     }
+ 
+ write:
+-    return pa_stream_write(stream->stream, buffer, bytes, NULL, 0, PA_SEEK_RELATIVE);
++    return stream_write(stream, buffer, bytes);
+ }
+ 
+ static void pulse_write(struct pulse_stream *stream)
+@@ -1427,6 +1465,8 @@
+     BYTE *buf = stream->local_buffer + stream->pa_offs_bytes;
+     UINT32 bytes = pa_stream_writable_size(stream->stream);
+ 
++    if (stream->hd.ratio) bytes /= stream->hd.ratio * sizeof(float);
++
+     if (stream->just_underran)
+     {
+         /* prebuffer with silence if needed */
+@@ -1434,8 +1474,8 @@
+             to_write = bytes - stream->pa_held_bytes;
+             TRACE("prebuffering %u frames of silence\n",
+                     (int)(to_write / pa_frame_size(&stream->ss)));
+-            buf = calloc(1, to_write);
+-            pa_stream_write(stream->stream, buf, to_write, NULL, 0, PA_SEEK_RELATIVE);
++            buf = malloc(to_write); silence_buffer(stream->ss.format, buf, to_write);
++            stream_write(stream, buf, to_write);
+             free(buf);
+         }
+ 
+@@ -2222,7 +2262,7 @@
+     }
+     attr = pa_stream_get_buffer_attr(stream->stream);
+     if (stream->dataflow == eRender)
+-        lat = attr->minreq / pa_frame_size(&stream->ss);
++        lat = attr->minreq / pa_frame_size(&stream->ss) / (stream->hd.ratio ? stream->hd.ratio * sizeof(float) : 1);
+     else
+         lat = attr->fragsize / pa_frame_size(&stream->ss);
+     *params->latency = (lat * 10000000) / stream->ss.rate + stream->def_period;
+@@ -2387,7 +2427,7 @@
+     new_ss = stream->ss;
+     new_ss.rate = params->rate;
+ 
+-    if (!wait_pa_operation_complete(pa_stream_update_sample_rate(stream->stream, params->rate, pulse_op_cb, &success)))
++    if (!wait_pa_operation_complete(pa_stream_update_sample_rate(stream->stream, params->rate * (stream->hd.ratio ? stream->hd.ratio : 1), pulse_op_cb, &success)))
+         success = 0;
+ 
+     if (!success) {
