@@ -84,6 +84,8 @@ let
       # launcher.py freezes and thaws the processes that carry this.
       export GAMES_ROLE=game
       export WINEPREFIX=${prefix} WINEDEBUG=-all
+      # The container runs on UTC: in the evening the games' calendars showed tomorrow.
+      export TZ=:${pkgs.tzdata}/share/zoneinfo/${config.time.timeZone}
       # Upscaled copies of the recorded sounds, if there are any: winepulse/hd.c.
       if [ -d /files/${id}/hd ]; then export KIDS_HD=/files/${id}/hd KIDS_HD_LOG="$GAMES_RUN/${id}.hd"; fi
       export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"
