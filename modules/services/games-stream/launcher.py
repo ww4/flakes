@@ -277,6 +277,9 @@ def main():
         raise SystemExit
 
     signal.signal(signal.SIGTERM, quit_)
+    if CFG["record"]:
+        # In no session, and without LD_* that the image sets for its own programs.
+        subprocess.Popen(CFG["record"], env={"HOME": "/tmp"})
     threading.Thread(target=watch, daemon=True).start()
     try:
         ThreadingHTTPServer(("0.0.0.0", CFG["port"]), Handler).serve_forever()

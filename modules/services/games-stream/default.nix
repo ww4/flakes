@@ -49,6 +49,12 @@ let
     { id = "world-discovery"; sub = "Maps"; }
   ];
 
+  # TEMPORARY: keeps the last 20 minutes of each game's sound in ${soundDir}, for
+  # finding pops (Chris, 2026-12-29). Set to false to turn it off; to remove it,
+  # drop recorder.py and everything here and in launcher.py that says `record`.
+  recordSound = true;
+  soundDir = "/var/lib/games-sound";
+
   wine = pkgs.wineWow64Packages.stable;
   winepulse = import ./winepulse.nix wine;
 
@@ -156,6 +162,12 @@ let
       # uneven network: 14 dropouts in 40 s became 3 in a test.
       "--audio-frame-duration-ms=40"
     ];
+    record = lib.optionals recordSound [
+      "${pkgs.coreutils}/bin/env" "TZDIR=${pkgs.tzdata}/share/zoneinfo"
+      "PATH=${lib.makeBinPath [ pkgs.pulseaudio pkgs.flac ]}"
+      "${pkgs.python3}/bin/python3" "${./recorder.py}"
+      "/rec" "${config.time.timeZone}" "20" "300000000"
+    ];
     # A list keeps the order.
     order = map (g: g.id) games;
     games = lib.listToAttrs (map
@@ -195,7 +207,8 @@ in
       "${stateDir}/files:/files:ro"
       "${stateDir}/home:/config"
     ] ++ map (a: "${midiDrivers}/${a}.drv:${wine}/lib/wine/${a}-windows/winealsa.drv:ro") [ "i386" "x86_64" ]
-      ++ [ "${winepulse}/winepulse.so:${wine}/lib/wine/x86_64-unix/winepulse.so:ro" ];
+      ++ [ "${winepulse}/winepulse.so:${wine}/lib/wine/x86_64-unix/winepulse.so:ro" ]
+      ++ lib.optional recordSound "${soundDir}:/rec";
     extraOptions = [
       "--init" # reaps what the Wine programs leave behind
       "--cap-drop=ALL"
@@ -215,7 +228,7 @@ in
     "d ${stateDir}       0755 root   root  -"
     "d ${stateDir}/files 0755 claude users -" # filled by the agent
     "d ${stateDir}/home  0750 911    911   -" # saved games live here
-  ];
+  ] ++ lib.optional recordSound "d ${soundDir} 2750 911 users -"; # the agent reads it
 
   services.nginx.virtualHosts.${host} = {
     forceSSL = true;
