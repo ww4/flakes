@@ -790,7 +790,7 @@
       # Agent home — the claude agent's accumulated state (~70M): memory + task
       # board, friction log, playbooks, guard + settings, session transcripts.
       # Was in ZERO backup jobs until the 2026-07 harness review (docs repo,
-      # docs/harness-review-2026-07.md) flagged it. Everything else under
+      # docs/harness-review-2026-07.md) flagged it. Most of the rest of
       # /home/claude is regenerable (model weights, caches) or already on
       # Forgejo, which /var/lib/forgejo above covers.
       "/home/claude/.claude"
@@ -799,6 +799,14 @@
       # claude's non-redundant home. Covering it closes the standing "relocate
       # to redundant storage" open item (B2 cost ≈ $0.25/mo).
       "/home/claude/rick-wallace-backup"
+      # New-house drawings, SketchUp models, site survey and costs, plus the
+      # Site Scan app source (local git, no remote). 436M when added 2026-12-30;
+      # until then the only copy was the system drive.
+      "/home/claude/house-plans"
+      # Signs the Site Scan APK. Android refuses an update signed with a different
+      # key, so losing it means uninstalling the app first. The file only: the
+      # rest of ~/.android is adb/emulator state.
+      "/home/claude/.android/debug.keystore"
     ];
 
     # Regenerable junk — transcode scratch, caches, logs — and large downloaded
