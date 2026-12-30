@@ -21,7 +21,6 @@
     ./pin-unlock.nix   # PIN at the lock screen; `sudo set-pin`
     ./touch-keyboard.nix # on-screen keyboard opens when a text field is tapped
     ../../modules/services/ble-proxy.nix
-    ../../modules/kids-programs.nix
   ];
 
   # --- Boot (systemd-boot, as the installer set it up) ---
@@ -146,21 +145,10 @@
     allowFrom = [ "100.82.117.116" ]; # gromit's tailnet address
   };
 
-  # The kids' learning programs, from the CDs copied 2026-12-28. Left out:
-  # StartWrite, which needs its serial number.
-  services.kids-programs.titles = [
-    "jumpstart-kindergarten"
-    "jumpstart-1st-grade"
-    "jumpstart-kindergarten-reading"
-    "jumpstart-artist"
-    "mathblaster"
-    "readingblaster"
-    "richard-scarry"
-    "world-discovery"
-    "music-ace"
-    "jumpstart-toddlers"
-    "getty-dubay"
-  ];
+  # The kids' learning programs were installed here 2026-12-28. Chris, 12-29: use
+  # them in the browser instead (games.rosemaryacres.com). This clears the copies
+  # they left in Chris's home; drop the line once it has run.
+  systemd.tmpfiles.rules = [ "R /home/chris/.local/share/kids-programs - - - - -" ];
 
   # --- Printing + audio (installer defaults) ---
   services.printing.enable = true;
