@@ -114,6 +114,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/drive-standby.nix    # park ONE idle pool/backup drive on demand (power measurement)
     hm.smart-dump                           # read-only FULL SMART dump to agent-readable files (wrapper, NOT raw smartctl)
     ./modules/services/riverwatch.nix
+    ./modules/services/flood-outlook         # days-ahead flood push from four weather models + a river model
     hm.alertmanager-ntfy                    # webhook shim: alertmanager JSON -> ntfy
     ./modules/services/sentinel.nix          # Phase 1 watchdog: detect trouble + notify (no auto-action yet)
     ./modules/services/tracker-signup-watch.nix # low-freq: ntfy when a watched private tracker opens signup
