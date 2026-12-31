@@ -71,8 +71,8 @@ in
   };
 
   # Silence must not look like "no flood coming".
-  services.prometheus.rules = [
-    (builtins.toJSON {
+  services.prometheus.ruleFiles = [
+    (pkgs.writeText "flood-outlook-rules.json" (builtins.toJSON {
       groups = [{
         name = "flood-outlook";
         rules = [{
@@ -87,6 +87,6 @@ in
           };
         }];
       }];
-    })
+    }))
   ];
 }
