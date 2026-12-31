@@ -31,7 +31,8 @@
     dir = "KA/JSKR";
     midi = true; # without any MIDI device it hangs on its splash screen
     game = "aces.exe";
-    # After a pause it filled the missed time with silence far past the end of its
+    # It kept only the low 16 bits of the free disk space, and sometimes refused to
+    # start with 90 GB free. After a pause it filled the missed time with silence far past the end of its
     # sound buffer, and crashed when somebody came back to it.
     patched = [ "KA/JSKR/ACES.EXE" ];
   };
@@ -81,6 +82,7 @@
     exe = ''C:\KA\TODDLER\TODDLER.EXE'';
     dir = "KA/TODDLER";
     midi = true;
+    patched = [ "KA/TODDLER/ACES.EXE" ]; # the free disk space, as in Kindergarten Reading
   };
   # The burned disc was named "Music_Ace"; the program wants "Music Ace", so
   # that is the name in the archived copy's .windows-label.
