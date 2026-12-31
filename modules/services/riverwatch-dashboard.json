@@ -230,6 +230,27 @@
         }
       },
       "options": { "colorMode": "background", "graphMode": "none", "textMode": "value_and_name" }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Early flood outlook — highest Lockport level in the next 7 days, by weather model",
+      "description": "An early guess that can be 10 ft off. A push goes out when at least two models reach 36 ft.",
+      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "targets": [ { "expr": "max by (model) (flood_outlook_peak_ft)", "legendFormat": "{{ model }}", "refId": "A" } ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "lengthft",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "thresholdsStyle": { "mode": "dashed" } },
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "transparent", "value": null },
+            { "color": "red", "value": 36 }
+          ] }
+        }
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["lastNotNull"] } }
     }
   ]
 }
