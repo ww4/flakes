@@ -410,11 +410,11 @@ in {
           }
 
           # Evacuation stages for the house, from the flood plan (2026-12-31).
-          # In both 2025 floods water reached the house's low point at about
-          # 44 ft on LPTK2, so MODERATE (43 ft) rings only ~3 h ahead. 36 ft
-          # with a 43 ft forecast was 20-26 h ahead; 40 ft was 12-15 h, and all
-          # five rises to 40 ft since 2007 went on past 43. LPTK2 only: NWPS
-          # issues no forecast or thresholds for GSTK2.
+          # On LPTK2 the way out by field lane floods at about 39.5 ft and the
+          # basement at 43-44 ft, so MODERATE (43 ft) rings too late to move
+          # anything. In the 2025 floods 33 ft was ~11 h ahead of the lane and
+          # 36 ft was 6-9 h. LPTK2 only: NWPS issues no forecast or thresholds
+          # for GSTK2.
           {
             alert = "RiverFloodGetReady";
             expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 36'';
@@ -427,12 +427,12 @@ in {
           }
           {
             alert = "RiverFloodGo";
-            expr = ''(riverwatch_stage_ft{gauge="LPTK2"} >= 36 and on(gauge) riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 43) or riverwatch_stage_ft{gauge="LPTK2"} >= 40'';
+            expr = ''(riverwatch_stage_ft{gauge="LPTK2"} >= 33 and on(gauge) riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 43) or riverwatch_stage_ft{gauge="LPTK2"} >= 36'';
             for = "5m";
             labels = { severity = "critical"; tier = "physical"; };   # flood: rings the phone (switchboard)
             annotations = {
               summary = "flood plan, start moving now. The river is at {{ $value }} feet at Lockport";
-              description = "Lockport is at {{ $value }} ft. Water reaches the low point of the house at about 44 ft. Start hauling.";
+              description = "Lockport is at {{ $value }} ft. The field lane floods at about 39.5 ft and the basement at 43 to 44 ft. Start hauling.";
             };
           }
 
