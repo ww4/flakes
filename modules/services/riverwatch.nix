@@ -335,8 +335,8 @@ in {
   # `riverwatch` ntfy topic (not the shared gromit-alerts), and a `url` so they
   # click through to the river dashboard. (The rapid-rise notifier posts to the
   # same topic directly.)
-  services.prometheus.rules = [
-    (builtins.toJSON {
+  services.prometheus.ruleFiles = [
+    (pkgs.writeText "riverwatch-rules.json" (builtins.toJSON {
       groups = [{
         name = "riverwatch";
         interval = "1m";
@@ -469,6 +469,6 @@ in {
           }
         ];
       }];
-    })
+    }))
   ];
 }

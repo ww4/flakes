@@ -92,8 +92,8 @@ in
   # Not urgent by nature: the data is a day behind anyway. Fires only after
   # three days with no successful fetch (password changed, portal redesigned),
   # info severity, held overnight.
-  services.prometheus.rules = [
-    (builtins.toJSON {
+  services.prometheus.ruleFiles = [
+    (pkgs.writeText "owen-usage-rules.json" (builtins.toJSON {
       groups = [{
         name = "owen-usage";
         rules = [{
@@ -108,7 +108,7 @@ in
           };
         }];
       }];
-    })
+    }))
   ];
 
   homelab.monitoring.extraAlertmanagerRoutes = [{

@@ -414,6 +414,12 @@
   # entries into ONE file, and a second JSON document there is a multi-doc
   # YAML Prometheus refuses ("Multiple document yaml rules files are not
   # supported") — it loaded riverwatch and silently dropped this group.
+  # It happened again on 2026-12-31: flood-outlook's rule silently replaced
+  # every river alert, the flood phone call included. Hence the assertion.
+  assertions = [{
+    assertion = builtins.length config.services.prometheus.rules <= 1;
+    message = "services.prometheus.rules has more than one entry. Prometheus would load only the first and silently drop the rest. Use services.prometheus.ruleFiles with pkgs.writeText instead.";
+  }];
   services.prometheus.ruleFiles = [ (pkgs.writeText "physical-rules.json" (builtins.toJSON {
     groups = [{
       name = "physical";
