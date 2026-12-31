@@ -409,6 +409,32 @@ in {
             };
           }
 
+          # Evacuation stages, from the flood plan (2026-12-31). On LPTK2 the
+          # paved road out floods at about 36 ft and the basement at 43-44 ft,
+          # so MODERATE (43 ft) rings too late to move anything. The plan is to
+          # start hauling as soon as the forecast comes close to the basement.
+          # LPTK2 only: NWPS issues no forecast or thresholds for GSTK2.
+          {
+            alert = "RiverFloodGetReady";
+            expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 36'';
+            for = "10m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "River forecast to reach 36 ft or more: get ready to move";
+              description = "Lockport is forecast to crest at {{ $value }} ft. Flood plan: get vehicles, fuel, water and helpers in place before the paved road floods at about 36 ft.";
+            };
+          }
+          {
+            alert = "RiverFloodGo";
+            expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 42 or on(gauge) riverwatch_stage_ft{gauge="LPTK2"} >= 36'';
+            for = "10m";
+            labels = { severity = "critical"; tier = "physical"; };   # flood: rings the phone (switchboard)
+            annotations = {
+              summary = "flood plan, start moving now. Lockport river level or forecast is {{ $value }} feet";
+              description = "Lockport is forecast to crest at 42 ft or more, or has already passed 36 ft (value {{ $value }} ft). The paved road floods at about 36 ft and the basement at 43 to 44 ft. Start hauling.";
+            };
+          }
+
           # NOTE: rate-of-rise alerting is handled by the stateful
           # riverwatch-notifier service (above), not a Prometheus rule — it needs
           # to compare against the *last notification* (relative 25% escalation +
