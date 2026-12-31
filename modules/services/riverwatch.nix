@@ -409,6 +409,33 @@ in {
             };
           }
 
+          # Evacuation stages for the house, from the flood plan (2026-12-31).
+          # In both 2025 floods water reached the house's low point at about
+          # 44 ft on LPTK2, so MODERATE (43 ft) rings only ~3 h ahead. 36 ft
+          # with a 43 ft forecast was 20-26 h ahead; 40 ft was 12-15 h, and all
+          # five rises to 40 ft since 2007 went on past 43. LPTK2 only: NWPS
+          # issues no forecast or thresholds for GSTK2.
+          {
+            alert = "RiverFloodGetReady";
+            expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 36'';
+            for = "10m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "River forecast to reach 36 ft or more: get ready to move";
+              description = "Lockport is forecast to crest at {{ $value }} ft. Flood plan: hitch the trailer, fuel up, box the last things.";
+            };
+          }
+          {
+            alert = "RiverFloodGo";
+            expr = ''(riverwatch_stage_ft{gauge="LPTK2"} >= 36 and on(gauge) riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 43) or riverwatch_stage_ft{gauge="LPTK2"} >= 40'';
+            for = "5m";
+            labels = { severity = "critical"; tier = "physical"; };   # flood: rings the phone (switchboard)
+            annotations = {
+              summary = "flood plan, start moving now. The river is at {{ $value }} feet at Lockport";
+              description = "Lockport is at {{ $value }} ft. Water reaches the low point of the house at about 44 ft. Start hauling.";
+            };
+          }
+
           # NOTE: rate-of-rise alerting is handled by the stateful
           # riverwatch-notifier service (above), not a Prometheus rule — it needs
           # to compare against the *last notification* (relative 25% escalation +
