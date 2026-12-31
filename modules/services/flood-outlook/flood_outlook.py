@@ -6,6 +6,10 @@ it can speak up days earlier, at the cost of accuracy. It is a "start getting
 ready" signal and only ever sends a push. The phone call stays with
 RiverFloodGo, which follows the official forecast and the river itself.
 
+Two jobs share this file. "outlook" runs the river model every six hours, and
+the morning run may push. "refresh" fetches the river and the official forecast
+every few minutes. Both rewrite data.json, which the flood watch page reads.
+
 The river model (model.json) is ridge regression on basin rain, upstream flow,
 soil wetness and the Ohio at Cincinnati, fitted on daily records since 1940.
 """
@@ -30,6 +34,7 @@ GAUGES = ["03282000", "03284000", "03287000", "03287500", "03289500", "03290500"
 LOCKPORT = "03290500"
 CINCINNATI = "03255000"
 WEATHER_MODELS = ["gfs_seamless", "icon_seamless", "gem_seamless", "ecmwf_ifs025"]
+NWPS = "https://api.water.noaa.gov/nwps/v1/gauges"
 NAMES = {"gfs_seamless": "GFS", "icon_seamless": "ICON", "gem_seamless": "GEM", "ecmwf_ifs025": "ECMWF"}
 
 Rain = dict[date, float]
@@ -180,27 +185,37 @@ def station_rain(client: httpx.Client, stations: list[str], issue: date) -> tupl
     return {d: sum(a) / len(a) for d, a in acc.items()}, {d: len(a) for d, a in acc.items()}
 
 
-def model_rain(client: httpx.Client, points: list[list[float]], name: str) -> dict[date, float]:
+def model_weather(client: httpx.Client, points: list[list[float]], name: str) -> dict[str, dict[date, float]]:
+    """Zone-average daily rain (in) and high and low temperature (F)."""
     data = fetch(client, "GET", "https://api.open-meteo.com/v1/forecast", params={
         "latitude": ",".join(str(p[0]) for p in points), "longitude": ",".join(str(p[1]) for p in points),
-        "daily": "precipitation_sum", "timezone": "EST", "past_days": 7, "forecast_days": 9, "models": name})
-    acc: dict[date, list[float]] = {}
-    for p in data if isinstance(data, list) else [data]:
-        for d, x in zip(p["daily"]["time"], p["daily"]["precipitation_sum"]):
-            if x is not None:
-                acc.setdefault(date.fromisoformat(d), []).append(x / 25.4)
-    return {d: sum(a) / len(a) for d, a in acc.items()}
+        "daily": "precipitation_sum,temperature_2m_min,temperature_2m_max", "timezone": "EST",
+        "temperature_unit": "fahrenheit", "past_days": 7, "forecast_days": 9, "models": name})
+    out: dict[str, dict[date, float]] = {}
+    for key, field, scale in (("rain", "precipitation_sum", 1 / 25.4), ("low", "temperature_2m_min", 1),
+                              ("high", "temperature_2m_max", 1)):
+        acc: dict[date, list[float]] = {}
+        for p in data if isinstance(data, list) else [data]:
+            for d, x in zip(p["daily"]["time"], p["daily"][field]):
+                if x is not None:
+                    acc.setdefault(date.fromisoformat(d), []).append(x * scale)
+        out[key] = {d: sum(a) / len(a) for d, a in acc.items()}
+    return out
 
 
-def outlook(client: httpx.Client, model: dict, issue: date) -> tuple[dict[str, list[float]], list[str]]:
+def outlook(client: httpx.Client, model: dict, issue: date) -> tuple[dict[str, list[float]], dict, list[str]]:
     flow, ohio, notes = get_rivers(client, model, issue)
-    zones, forecasts = {}, {}
+    zones: dict[str, Rain] = {}
+    forecasts: dict[str, dict[str, Rain]] = {}
+    weather: dict[str, dict] = {}
     for zone in ("upper", "lower"):
         zones[zone], counts = station_rain(client, model["rain"][zone]["stations"], issue)
         forecasts[zone] = {}
         for name in WEATHER_MODELS:
             try:
-                forecasts[zone][name] = model_rain(client, model["rain"][zone]["points"], name)
+                w = model_weather(client, model["rain"][zone]["points"], name)
+                forecasts[zone][name] = w["rain"]
+                weather.setdefault(name, {})[zone] = w
             except DataError as e:
                 notes.append(f"{NAMES[name]} missing: {e}")
         # Yesterday's gauge reports can be late. Fill thin days from the weather models.
@@ -222,19 +237,31 @@ def outlook(client: httpx.Client, model: dict, issue: date) -> tuple[dict[str, l
                                 [u[d] for d in ahead], [lo[d] for d in ahead])
     if len(out) < 3:
         raise DataError(f"only {len(out)} of {len(WEATHER_MODELS)} weather models available; {notes}")
-    return out, notes
+    detail = {}
+    n_up, n_low = (len(model["rain"][z]["points"]) for z in ("upper", "lower"))
+    for name in out:
+        up, low = weather[name]["upper"], weather[name]["lower"]
+        detail[name] = {
+            "rain": [round((up["rain"][d] * n_up + low["rain"][d] * n_low) / (n_up + n_low), 2) for d in ahead],
+            # Temperatures from the lower basin only: that is where people are.
+            "low": [round(low["low"][d]) if d in low["low"] else None for d in ahead],
+            "high": [round(low["high"][d]) if d in low["high"] else None for d in ahead]}
+    return out, detail, notes
 
 
 # ── what to say ─────────────────────────────────────────────────────────────
-def decide(state: dict, peaks: dict[str, float], threshold: float, agree: int) -> tuple[str | None, dict]:
+def decide(state: dict, peaks: dict[str, float], threshold: float, agree: int,
+           bad: float = math.inf) -> tuple[str | None, dict]:
     """Returns (event, new state). Events: start, worse, over, or None."""
     over = sum(p >= threshold for p in peaks.values())
+    serious = sum(p >= bad for p in peaks.values()) >= agree
     typical = float(np.median(list(peaks.values())))
     if over >= agree:
+        fresh = {"active": True, "told": typical, "bad": serious, "quiet": 0}
         if not state.get("active"):
-            return "start", {"active": True, "told": typical, "quiet": 0}
-        if typical >= state["told"] + 4:
-            return "worse", {"active": True, "told": typical, "quiet": 0}
+            return "start", fresh
+        if typical >= state["told"] + 4 or (serious and not state.get("bad")):
+            return "worse", fresh
         return None, {**state, "quiet": 0}
     if state.get("active"):
         if state.get("quiet", 0) >= 1:  # two calm days in a row
@@ -243,7 +270,8 @@ def decide(state: dict, peaks: dict[str, float], threshold: float, agree: int) -
     return None, {"active": False}
 
 
-def message(event: str, issue: date, out: dict[str, list[float]], threshold: float) -> tuple[str, str]:
+def message(event: str, issue: date, out: dict[str, list[float]], threshold: float,
+            bad: float, agree: int, official: float | None = None) -> tuple[str, str]:
     peaks = {n: max(s) for n, s in out.items()}
     if event == "over":
         return "Early flood outlook has eased", (
@@ -251,13 +279,22 @@ def message(event: str, issue: date, out: dict[str, list[float]], threshold: flo
             "Check the official forecast before standing down.")
     hits = {n: s for n, s in out.items() if max(s) >= threshold}
     first = min(issue + timedelta(days=1 + next(i for i, v in enumerate(s) if v >= threshold)) for s in hits.values())
-    title = "Early flood outlook: start getting ready" if event == "start" else "Early flood outlook is getting worse"
+    serious = sum(p >= bad for p in peaks.values())
+    if serious >= agree:
+        title = "This could be bad: early flood outlook"
+    elif event == "start":
+        title = "Early flood outlook: start getting ready"
+    else:
+        title = "Early flood outlook is getting worse"
     each = ", ".join(f"{NAMES[n]} {p:.0f}" for n, p in peaks.items())
     return title, (
         f"{len(hits)} of {len(out)} weather models bring Lockport to {threshold:.0f} ft or more, "
         f"as early as {first:%A, %B} {first.day}.\n"
         f"Highest level in 7 days, ft: {each}\n"
-        "This is an early guess and can be 10 ft off. The official forecast may not show it yet.")
+        f"Official forecast: {f'{official:.0f} ft' if official is not None else 'not available'}\n"
+        + (f"{serious} of them reach {bad:.0f} ft, upstairs level. Nearly half of these turn out smaller.\n"
+           if serious >= agree else "")
+        + "Early guesses, can be 10 ft off. Tap to see all of it.")
 
 
 def write_metrics(path: Path, out: dict[str, list[float]], threshold: float) -> None:
@@ -273,17 +310,84 @@ def write_metrics(path: Path, out: dict[str, list[float]], threshold: float) -> 
     tmp.replace(path)
 
 
+# ── the flood watch page ────────────────────────────────────────────────────
+def load(path: Path, default):
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def save(path: Path, value) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, separators=(",", ":"), allow_nan=False))
+    tmp.chmod(0o644)
+    tmp.replace(path)
+
+
+def series(block: dict | None, every: int) -> list[list[float]]:
+    """[[unix seconds, stage ft], ...], keeping about one point per `every` seconds."""
+    out: list[list[float]] = []
+    for p in (block or {}).get("data") or []:
+        t = int(datetime.fromisoformat(p["validTime"].replace("Z", "+00:00")).timestamp())
+        if p["primary"] > -900 and (not out or t - out[-1][0] >= every):
+            out.append([t, round(p["primary"], 2)])
+    return out
+
+
+def refresh_rivers(client: httpx.Client, old: dict) -> dict:
+    """River levels and official forecasts. A gauge that fails keeps its last good copy."""
+    gauges = dict(old.get("gauges", {}))
+    for g in ("LPTK2", "GSTK2", "CCNO1"):
+        try:
+            d = fetch(client, "GET", f"{NWPS}/{g}/stageflow")
+        except DataError as e:
+            print(f"note: {e}", file=sys.stderr)
+            continue
+        observed, forecast = series(d.get("observed"), 3500), series(d.get("forecast"), 0)
+        latest = series({"data": (d.get("observed") or {}).get("data", [])[-1:]}, 0)
+        if not observed:
+            continue
+        if latest and latest[0][0] > observed[-1][0]:
+            observed += latest
+        issued = (d.get("forecast") or {}).get("issuedTime", "")
+        gauges[g] = {"observed": observed, "forecast": forecast, "issued": issued if forecast else None}
+    past = old.get("official_history", [])
+    now = gauges.get("LPTK2", {})
+    if now.get("forecast") and (not past or past[-1]["issued"] != now["issued"]):
+        t, crest = max(now["forecast"], key=lambda p: p[1])
+        past = (past + [{"issued": now["issued"], "crest": crest, "at": t}])[-60:]
+    return {"updated": int(time.time()), "gauges": gauges, "official_history": past}
+
+
+def publish(directory: Path, rivers: dict, runs: list[dict]) -> None:
+    web = directory / "web"
+    web.mkdir(exist_ok=True)
+    web.chmod(0o755)
+    save(web / "data.json", {**rivers, "runs": runs})
+
+
+def refresh(directory: Path) -> int:
+    old = load(directory / "rivers.json", {})
+    with httpx.Client(timeout=30) as client:
+        rivers = refresh_rivers(client, old)
+    save(directory / "rivers.json", rivers)
+    publish(directory, rivers, load(directory / "runs.json", []))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("job", choices=["outlook", "refresh"], nargs="?", default="outlook")
     ap.add_argument("--dry-run", action="store_true", help="print the outlook; send and save nothing")
     args = ap.parse_args()
     env = os.environ
+    if args.job == "refresh":
+        return refresh(Path(env["STATE_DIRECTORY"]))
     model = json.loads(Path(env["FLOOD_OUTLOOK_MODEL"]).read_text())
     threshold, agree = float(env.get("THRESHOLD_FT", "36")), int(env.get("MODELS_AGREE", "2"))
+    bad = float(env.get("BAD_FT", "51"))
     issue = datetime.now(EST).date() - timedelta(days=1)
     try:
         with httpx.Client(timeout=90, headers={"User-Agent": "river-outlook/1.0"}) as client:
-            out, notes = outlook(client, model, issue)
+            out, detail, notes = outlook(client, model, issue)
     except DataError as e:
         print(f"no outlook today: {e}", file=sys.stderr)
         return 1
@@ -294,19 +398,32 @@ def main() -> int:
     if args.dry_run:
         return 0
 
-    state_file = Path(env["STATE_DIRECTORY"]) / "state.json"
-    state = json.loads(state_file.read_text()) if state_file.exists() else {}
-    event, new = decide(state, {n: max(s) for n, s in out.items()}, threshold, agree)
+    directory = Path(env["STATE_DIRECTORY"])
+    runs = load(directory / "runs.json", [])
+    runs = (runs + [{"time": int(time.time()), "first_day": str(issue + timedelta(days=1)), "notes": notes,
+                     "models": {NAMES[n]: {"stage": [round(v, 1) for v in s], **detail[n]} for n, s in out.items()}}])[-60:]
+    save(directory / "runs.json", runs)
+    publish(directory, load(directory / "rivers.json", {}), runs)
+    write_metrics(Path(env["METRICS_FILE"]), out, threshold)
+
+    # Only the morning run decides. That is the schedule the replay tested, and
+    # it keeps "two calm days" meaning days. It is also outside quiet hours.
+    if not 7 <= datetime.now().hour < 12:
+        return 0
+    state_file = directory / "state.json"
+    state = load(state_file, {})
+    today = str(date.today())
+    if state.get("decided") == today:
+        return 0
+    event, new = decide(state, {n: max(s) for n, s in out.items()}, threshold, agree, bad)
     if event:
-        title, body = message(event, issue, out, threshold)
+        history = load(directory / "rivers.json", {}).get("official_history", [])
+        title, body = message(event, issue, out, threshold, bad, agree, history[-1]["crest"] if history else None)
         httpx.post(f"{env['NTFY_SERVER']}/{env['NTFY_TOPIC']}", content=body.encode(), timeout=15, headers={
             "Title": title, "Priority": "3" if event == "over" else "4", "Tags": "ocean",
-            "Click": env["DASHBOARD_URL"]}).raise_for_status()
+            "Click": env["PAGE_URL"]}).raise_for_status()
         print(f"sent: {title}")
-    tmp = state_file.with_suffix(".tmp")
-    tmp.write_text(json.dumps(new))
-    tmp.replace(state_file)
-    write_metrics(Path(env["METRICS_FILE"]), out, threshold)
+    save(state_file, {**new, "decided": today})
     return 0
 
 

@@ -1275,7 +1275,7 @@ let
     - Riverwatch:
         - Kentucky River — observed + NWPS forecast:
             description: Stage at Lockport & Gratz with flood thresholds
-            href: https://grafana.rosemaryacres.com/d/riverwatch
+            href: https://flood.rosemaryacres.com
             icon: mdi-chart-line-#80cbc4
             id: embed-river
             widget:

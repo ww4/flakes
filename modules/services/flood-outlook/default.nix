@@ -6,11 +6,16 @@
 # missed April 2015, and it can be 10 ft off, so it only ever PUSHES. The phone
 # call stays with RiverFloodGo in ../riverwatch.nix.
 #
-# Dry run:  systemctl cat flood-outlook   (then run its ExecStart with --dry-run)
+# It also feeds the flood watch page, https://flood.rosemaryacres.com, which
+# shows every model next to the official forecast and recent river levels.
+#
+# Dry run, sends and saves nothing:  flood-outlook --dry-run
 { config, lib, pkgs, ... }:
 
 let
-  dashboard = "https://grafana.rosemaryacres.com/d/riverwatch";
+  host = "flood.${config.homelab.domain}";
+  page = "https://${host}";
+  stateDir = "/var/lib/flood-outlook";
   metricsDir = "/var/lib/node-exporter-textfile";
   python = pkgs.python3.withPackages (ps: [ ps.httpx ps.numpy ]);
 
@@ -27,6 +32,16 @@ let
     EOF
     chmod +x $out/bin/flood-outlook
   '';
+
+  hardening = {
+    Type = "oneshot";
+    StateDirectory = "flood-outlook";
+    StateDirectoryMode = "0755"; # nginx reads the web folder
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    NoNewPrivileges = true;
+    PrivateTmp = true;
+  };
 in
 {
   environment.systemPackages = [ outlook ];
@@ -40,33 +55,65 @@ in
       MODELS_AGREE = "2";
       NTFY_SERVER = "http://127.0.0.1:8090";
       NTFY_TOPIC = "riverwatch";
-      DASHBOARD_URL = dashboard;
+      BAD_FT = "51"; # adds the "this could be bad" tag
+      PAGE_URL = page;
       METRICS_FILE = "${metricsDir}/flood_outlook.prom";
     };
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${outlook}/bin/flood-outlook";
+    serviceConfig = hardening // {
+      ExecStart = "${outlook}/bin/flood-outlook outlook";
       # A failed feed usually comes back within the hour.
       Restart = "on-failure";
       RestartSec = "30min";
-      StateDirectory = "flood-outlook";
       ReadWritePaths = [ metricsDir ];
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      NoNewPrivileges = true;
-      PrivateTmp = true;
     };
     startLimitIntervalSec = 6 * 3600;
     startLimitBurst = 6;
   };
 
-  # After quiet hours end at 07:00, and after the overnight weather model runs.
+  # Every six hours for the page. Only the 07:05 run can push: it is after quiet
+  # hours, after the overnight weather models, and the schedule that was tested.
   systemd.timers.flood-outlook = {
-    description = "Run the early flood outlook every morning";
+    description = "Run the early flood outlook every six hours";
     wantedBy = [ "timers.target" ];
     timerConfig = {
-      OnCalendar = "*-*-* 07:05:00";
+      OnCalendar = "*-*-* 01,07,13,19:05:00";
       Persistent = true;
+    };
+  };
+
+  systemd.services.flood-watch-refresh = {
+    description = "Refresh river levels and official forecasts on the flood watch page";
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    serviceConfig = hardening // {
+      ExecStart = "${outlook}/bin/flood-outlook refresh";
+    };
+  };
+
+  systemd.timers.flood-watch-refresh = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "15min";
+    };
+  };
+
+  # Read-only and no login, like the other house pages: tailnet and LAN only,
+  # through the global nginx source gate. no-cache matters, because files from
+  # the Nix store carry a 1970 date and browsers would keep them for years.
+  services.nginx.virtualHosts.${host} = {
+    forceSSL = true;
+    enableACME = true;
+    acmeRoot = null;
+    root = ./web;
+    locations."/".extraConfig = ''
+      add_header Cache-Control "no-cache";
+    '';
+    locations."= /data.json" = {
+      root = "${stateDir}/web";
+      extraConfig = ''
+        add_header Cache-Control "no-store";
+      '';
     };
   };
 
@@ -83,7 +130,7 @@ in
           annotations = {
             summary = "Early flood outlook has stopped working";
             description = "No successful run in over two days, so there is no early flood warning. The phone call from the official forecast still works. Check: journalctl -u flood-outlook";
-            url = dashboard;
+            url = page;
           };
         }];
       }];
