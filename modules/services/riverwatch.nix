@@ -426,12 +426,12 @@ in {
           }
           {
             alert = "RiverFloodGo";
-            expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 42 or on(gauge) riverwatch_stage_ft{gauge="LPTK2"} >= 36'';
+            expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 41 or on(gauge) riverwatch_stage_ft{gauge="LPTK2"} >= 36'';
             for = "10m";
             labels = { severity = "critical"; tier = "physical"; };   # flood: rings the phone (switchboard)
             annotations = {
               summary = "flood plan, start moving now. Lockport river level or forecast is {{ $value }} feet";
-              description = "Lockport is forecast to crest at 42 ft or more, or has already passed 36 ft (value {{ $value }} ft). The paved road floods at about 36 ft and the basement at 43 to 44 ft. Start hauling.";
+              description = "Lockport is forecast to crest at 41 ft or more, or has already passed 36 ft (value {{ $value }} ft). The paved road floods at about 36 ft, the creek crossing at 41 to 42 ft and the basement at 43 to 44 ft. Start hauling.";
             };
           }
 
