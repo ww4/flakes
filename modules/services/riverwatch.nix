@@ -141,7 +141,7 @@ let
     BASE_FT = float(os.environ.get("RISE_BASE_FT", "1.5"))
     ESCALATE = float(os.environ.get("RISE_ESCALATE_FRACTION", "0.25"))
     MIN_INTERVAL = int(os.environ.get("RISE_MIN_INTERVAL_SECONDS", "43200"))
-    DASHBOARD = os.environ.get("RIVER_DASHBOARD_URL", "https://grafana.rosemaryacres.com/d/riverwatch")
+    DASHBOARD = os.environ.get("RIVER_DASHBOARD_URL", "https://flood.rosemaryacres.com")
 
 
     def query_rises():
@@ -349,7 +349,7 @@ in {
           let actionable = !(builtins.elem r.alert [ "RiverObservationStale" "RiverwatchFetchFailing" ]);
           in r // {
             annotations = r.annotations
-              // { url = "https://grafana.rosemaryacres.com/d/riverwatch"; }
+              // { url = "https://flood.rosemaryacres.com"; }
               // lib.optionalAttrs actionable { topic = "riverwatch"; };
           }
         ) [
