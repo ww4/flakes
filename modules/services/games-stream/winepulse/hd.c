@@ -1,8 +1,8 @@
 /* Included by winepulse's pulse.c: plays better copies of a game's recorded sounds.
  *
- * KIDS_HD names a folder with pairs <name>.src (the game's own 8-bit mono samples,
- * without a header) and <name>.hd (the same sounds, 44.1 kHz 16-bit at half level,
- * exactly 44100/rate samples for each one in .src; or <name>.hd2, the same in stereo). When the game plays 8-bit mono
+ * KIDS_HD names a folder with pairs <name>.src (the game's own mono samples without a
+ * header, 8-bit; <name>.src16 if they are 16-bit) and <name>.hd (the same sounds, 44.1 kHz 16-bit at half level,
+ * exactly 44100/rate samples for each one in .src; or <name>.hd2, the same in stereo). When the game plays mono
  * sound, each block is looked up in the .src files, and the matching piece of the .hd
  * file goes to PulseAudio instead.
  *
@@ -20,10 +20,10 @@
 #define HD_WIN 32                     /* bytes compared by hash */
 #define HD_FILES 128
 
-struct hd_file { const BYTE *src; const short *hd; UINT32 len; UINT32 ratio; UINT32 ch; };
+struct hd_file { int bits; const BYTE *src; const short *hd; UINT32 len; UINT32 ratio; UINT32 ch; };
 #define HD_VOICES 4
 struct hd_voice { int file; UINT32 pos; };
-struct hd_state { UINT32 ratio, bytes; int count; struct hd_voice v[HD_VOICES]; float last[2], prev, step[2]; int bias; UINT64 hits, misses; };
+struct hd_state { int bits; UINT32 ratio, bytes; int count; struct hd_voice v[HD_VOICES]; float last[2], prev, step[2]; int bias; UINT64 hits, misses; };
 
 static struct hd_file hd_files[HD_FILES];
 static int hd_count = -1, hd_channels = 1;
@@ -37,12 +37,24 @@ static UINT32 hd_hash(const BYTE *p)
     return h ^ (h >> 32);
 }
 
-/* Quiet or constant stretches are everywhere: useless for finding a place. */
-static BOOL hd_distinct(const BYTE *p)
+/* Samples as numbers around 0, whatever the format. */
+static inline int hd_get(const BYTE *p, UINT32 i, int bits)
 {
-    int i, lo = 255, hi = 0;
-    for (i = 0; i < HD_WIN; i++) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
-    return hi - lo >= 6;
+    return bits == 8 ? p[i] - 128 : ((const short *)p)[i];
+}
+
+static inline int hd_clip(int v, int bits)
+{
+    int top = bits == 8 ? 127 : 32767;
+    return v > top ? top : v < -top - 1 ? -top - 1 : v;
+}
+
+/* Quiet or constant stretches are everywhere: useless for finding a place. */
+static BOOL hd_distinct(const BYTE *p, int bits)
+{
+    int i, v, lo = 32767, hi = -32768;
+    for (i = 0; i < HD_WIN * 8 / bits; i++) { v = hd_get(p, i, bits); if (v < lo) lo = v; if (v > hi) hi = v; }
+    return hi - lo >= (bits == 8 ? 6 : 200);
 }
 
 static const void *hd_map(const char *path, off_t *size)
@@ -66,32 +78,40 @@ static void hd_load(void)
     if (log) hd_log = fopen(log, "a");
     while ((e = readdir(d)) && hd_count < HD_FILES)
     {
-        struct hd_file *h = &hd_files[hd_count]; off_t a, b; size_t n = strlen(e->d_name);
-        if (n < 5 || strcmp(e->d_name + n - 4, ".src")) continue;
+        struct hd_file *h = &hd_files[hd_count]; off_t a, b; size_t n = strlen(e->d_name); int unit;
+        h->bits = n > 6 && !strcmp(e->d_name + n - 6, ".src16") ? 16 : 8;
+        if (h->bits == 8 && (n < 5 || strcmp(e->d_name + n - 4, ".src"))) continue;
+        unit = h->bits / 8;
         snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
         if (!(h->src = hd_map(path, &a))) continue;
-        strcpy(path + strlen(path) - 4, ".hd");
+        strcpy(strrchr(path, '.'), ".hd");
+        total += a / HD_WIN; a /= unit;                          /* samples */
         strcat(path, "2");
         h->ch = 2;
         if (!(h->hd = hd_map(path, &b))) { h->ch = 1; path[strlen(path) - 1] = 0; if (!(h->hd = hd_map(path, &b))) continue; }
         b /= h->ch;
         if (b % (a * 2) || (b / (a * 2) != 2 && b / (a * 2) != 4) || a >> 30) continue;   /* wrong length */
         hd_channels = max(hd_channels, (int)h->ch);
-        h->len = a; h->ratio = b / (a * 2); total += a / HD_WIN; hd_count++;
+        h->len = a; h->ratio = b / (a * 2); hd_count++;
     }
     closedir(d);
     if (!hd_count) return;
     for (hd_mask = 1024; hd_mask < total * 2; hd_mask *= 2) ;
     if (!(hd_table = calloc(hd_mask--, sizeof(*hd_table)))) { hd_count = 0; return; }
     for (f = 0; f < hd_count; f++)
-        for (i = 0; i + HD_WIN <= hd_files[f].len; i += HD_WIN)
+        for (i = 0; i + HD_WIN <= hd_files[f].len * (hd_files[f].bits / 8); i += HD_WIN)
         {
             const BYTE *p = hd_files[f].src + i; int tries = 0;
-            if (!hd_distinct(p)) continue;
+            if (!hd_distinct(p, hd_files[f].bits)) continue;
             for (slot = hd_hash(p) & hd_mask; hd_table[slot] && tries < 24; slot = (slot + 1) & hd_mask) tries++;
             if (!hd_table[slot]) hd_table[slot] = (UINT32)f << 25 | (i / HD_WIN + 1);
         }
     if (hd_log) { fprintf(hd_log, "%d files, %llu places\n", hd_count, (unsigned long long)total); fflush(hd_log); }
+}
+
+static int hd_bits(const pa_sample_spec *ss)
+{
+    return ss->format == PA_SAMPLE_U8 ? 8 : ss->format == PA_SAMPLE_S16LE ? 16 : 0;
 }
 
 /* Output samples per input sample for this kind of stream, 0 = leave it alone. */
@@ -99,8 +119,9 @@ static UINT32 hd_ratio(const pa_sample_spec *ss)
 {
     int f;
     if (hd_count < 0) hd_load();
-    if (ss->format != PA_SAMPLE_U8 || ss->channels != 1 || HD_RATE % ss->rate) return 0;
-    for (f = 0; f < hd_count; f++) if (hd_files[f].ratio == HD_RATE / ss->rate) return hd_files[f].ratio;
+    int bits = hd_bits(ss);
+    if (!bits || ss->channels != 1 || HD_RATE % ss->rate) return 0;
+    for (f = 0; f < hd_count; f++) if (hd_files[f].bits == bits && hd_files[f].ratio == HD_RATE / ss->rate) return hd_files[f].ratio;
     return 0;
 }
 
@@ -110,29 +131,29 @@ static UINT32 hd_same(const struct hd_file *h, UINT32 pos, const BYTE *buf, UINT
     UINT32 i = 0;
     if (pos >= h->len) return 0;
     n = min(n, h->len - pos);
-    while (i < n && h->src[pos + i] == buf[i]) i++;
+    if (h->bits == 8) while (i < n && h->src[pos + i] == buf[i]) i++;
+    else while (i < n && ((const short *)h->src)[pos + i] == ((const short *)buf)[i]) i++;
     return i;
 }
 
 /* The place in the files that buf[0..n) comes from. */
-static BOOL hd_find(UINT32 ratio, struct hd_voice *v, const BYTE *buf, UINT32 n)
+static BOOL hd_find(const struct hd_state *s, struct hd_voice *v, const BYTE *buf, UINT32 n)
 {
-    UINT32 i, slot, best = 0; int tries;
-    for (i = 0; i + HD_WIN <= n; i++)
+    UINT32 i, slot, best = 0, unit = s->bits / 8, win = HD_WIN / unit; int tries;
+    for (i = 0; i + win <= n; i++)
     {
-        if (!hd_distinct(buf + i)) continue;
-        for (tries = 0, slot = hd_hash(buf + i) & hd_mask; hd_table[slot] && tries < 24; slot = (slot + 1) & hd_mask, tries++)
+        const BYTE *p = buf + i * unit;
+        if (!hd_distinct(p, s->bits)) continue;
+        for (tries = 0, slot = hd_hash(p) & hd_mask; hd_table[slot] && tries < 24; slot = (slot + 1) & hd_mask, tries++)
         {
-            int f = hd_table[slot] >> 25; UINT32 at = ((hd_table[slot] & 0x1ffffff) - 1) * HD_WIN, same;
-            if (hd_files[f].ratio != ratio || at < i || memcmp(hd_files[f].src + at, buf + i, HD_WIN)) continue;
+            int f = hd_table[slot] >> 25; UINT32 at = ((hd_table[slot] & 0x1ffffff) - 1) * win, same;
+            if (hd_files[f].ratio != s->ratio || hd_files[f].bits != s->bits || at < i || memcmp(hd_files[f].src + at * unit, p, HD_WIN)) continue;
             same = hd_same(&hd_files[f], at - i, buf, n);   /* must hold from the start of the block */
             if (same > best) { best = same; v->file = f; v->pos = at - i; }
         }
-        if (best == n) return TRUE;
         if (best) break;
     }
-    if (best < HD_WIN) return FALSE;
-    return TRUE;
+    return best >= win;
 }
 
 static void hd_read_ahead(const struct hd_voice *v)
@@ -150,21 +171,20 @@ static int hd_sum(const struct hd_state *s, UINT32 set, UINT32 i)
 {
     int k, sum = 0;
     for (k = 0; k < s->count; k++)
-        if (set >> k & 1 && s->v[k].pos + i < hd_files[s->v[k].file].len) sum += hd_files[s->v[k].file].src[s->v[k].pos + i] - 128;
+        if (set >> k & 1 && s->v[k].pos + i < hd_files[s->v[k].file].len) sum += hd_get(hd_files[s->v[k].file].src, s->v[k].pos + i, s->bits);
     return sum;
 }
 
 /* Is buf[0..) just these voices? Returns for how long. */
 static UINT32 hd_known(const struct hd_state *s, UINT32 set, const BYTE *buf, UINT32 n, int *bias)
 {
-    int b = buf[0] - 128 - hd_sum(s, set, 0);
+    int b = hd_get(buf, 0, s->bits) - hd_sum(s, set, 0);
     UINT32 i;
     if (b < 0 || b >= HD_VOICES) b = *bias;
     *bias = b;
     for (i = 0; i < n; i++)
     {
-        int v = hd_sum(s, set, i) + 128 + b;
-        if (buf[i] != (v < 0 ? 0 : v > 255 ? 255 : v)) break;
+        if (hd_get(buf, i, s->bits) != hd_clip(hd_sum(s, set, i) + b, s->bits)) break;
     }
     return i;
 }
@@ -175,9 +195,9 @@ static UINT64 hd_rest(const struct hd_state *s, UINT32 set, const BYTE *buf, UIN
     UINT64 e = 0; UINT32 i;
     for (i = 0; i < n; i++)
     {
-        int v = buf[i] - bias - hd_sum(s, set, i);
-        rest[i] = v < 0 ? 0 : v > 255 ? 255 : v;
-        e += (rest[i] - 128) * (rest[i] - 128);
+        int v = hd_clip(hd_get(buf, i, s->bits) - bias - hd_sum(s, set, i), s->bits);
+        if (s->bits == 8) rest[i] = v + 128; else ((short *)rest)[i] = v;
+        e += (INT64)v * v;
     }
     return e;
 }
@@ -189,20 +209,20 @@ static void hd_keep(struct hd_state *s, UINT32 set)
     s->count = n;
 }
 
-/* n input bytes to n * ratio * hd_channels floats. */
+/* n input samples to n * ratio * hd_channels floats. */
 static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out)
 {
     UINT64 before = s->hits + s->misses;
 
     while (n)
     {
-        BYTE rest[512];
-        UINT32 all = (1u << s->count) - 1, take = min(n, (UINT32)sizeof(rest)), same, i, j;
+        BYTE rest[1024] __attribute__((aligned(8)));
+        UINT32 all = (1u << s->count) - 1, take = min(n, (UINT32)512), same, i, j;
         BOOL changed = FALSE;
         int k, b, t, bias = s->bias;
 
         same = hd_known(s, all, buf, take, &bias);
-        if (same) { take = same; s->bias = bias; memset(rest, 0x80, take); }
+        if (same) { take = same; s->bias = bias; memset(rest, s->bits == 8 ? 0x80 : 0, sizeof(rest)); }
         else
         {
             /* Something started or stopped. In order: a new sound on top of the others,
@@ -223,7 +243,7 @@ static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out
                 {
                     b = (playing + t) % HD_VOICES;           /* the likely one first */
                     hd_rest(s, sets[k], buf, take, b, rest);
-                    if (!hd_find(s->ratio, &v, rest, take)) continue;
+                    if (!hd_find(s, &v, rest, take)) continue;
                     hd_keep(s, sets[k]); s->v[s->count++] = v; bias = b; hd_read_ahead(&v); changed = TRUE;
                 }
                 if (changed) break;
@@ -241,7 +261,7 @@ static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out
 
         for (i = 0; i < take; i++)
         {
-            float v = (rest[i] - 128) / 128.0f;
+            float v = hd_get(rest, i, s->bits) / (s->bits == 8 ? 128.0f : 32768.0f);
             for (j = 0; j < s->ratio; j++)
             {
                 float raw = s->prev + (v - s->prev) * (j + 1) / s->ratio, y;
@@ -261,18 +281,18 @@ static void hd_convert(struct hd_state *s, const BYTE *buf, UINT32 n, float *out
             }
             s->prev = v;
         }
-        for (i = 0, j = 0; i < take; i++) j += rest[i] != 0x80;
+        for (i = 0, j = 0; i < take; i++) j += hd_get(rest, i, s->bits) != 0;
         s->misses += j; s->hits += take - j;
         /* Move on, and forget voices that have ended: nothing more for 0.1 s. */
         for (k = 0, all = 0; k < s->count; k++)
         {
             const struct hd_file *h = &hd_files[s->v[k].file];
             s->v[k].pos += take;
-            for (i = 0; i < 2048 && s->v[k].pos + i < h->len && h->src[s->v[k].pos + i] == 0x80; i++) ;
+            for (i = 0; i < 2048 && s->v[k].pos + i < h->len && !hd_get(h->src, s->v[k].pos + i, s->bits); i++) ;
             if (i < 2048 && s->v[k].pos + i < h->len) all |= 1u << k;
         }
         hd_keep(s, all);
-        buf += take; n -= take;
+        buf += take * (s->bits / 8); n -= take;
     }
     /* Some games keep one stream open all the time: a line every 10 seconds. */
     if (hd_log && before / 220500 != (s->hits + s->misses) / 220500)
