@@ -194,6 +194,9 @@ in
     };
   };
 
+  # Written hourly, not every few minutes: one missed run plus slack.
+  homelab.monitoring.textfileMaxAgeMinutes."minisplit_defrost.prom" = 150;
+
   # The hourly log stays the record; these only drive the dashboard light.
   services.home-assistant.config."template defrost" = map liveSensor units;
 }
