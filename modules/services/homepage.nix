@@ -1273,6 +1273,45 @@ let
               allowScrolling: "no"
 
     - Riverwatch:
+        - Flood watch:
+            description: Early forecast from four weather models, the official one, and recent history
+            href: https://flood.rosemaryacres.com
+            icon: mdi-home-flood-#ffcc80
+            widget:
+              # The page itself is modules/services/flood-outlook. Same numbers
+              # from Prometheus rather than its data.json, whose per-model
+              # arrays customapi cannot take a maximum of. host-gateway for
+              # the reason given on the Prometheus tile.
+              type: prometheusmetric
+              url: http://host.docker.internal:9090
+              refreshInterval: 300000
+              metrics:
+                - label: River now
+                  query: max(riverwatch_stage_ft{gauge="LPTK2"})
+                  format:
+                    type: number
+                    suffix: " ft"
+                    options:
+                      maximumFractionDigits: 1
+                - label: Official crest
+                  query: max(riverwatch_forecast_crest_ft{gauge="LPTK2"})
+                  format:
+                    type: number
+                    suffix: " ft"
+                    options:
+                      maximumFractionDigits: 1
+                - label: 7-day high, worst model
+                  query: max(flood_outlook_peak_ft)
+                  format:
+                    type: number
+                    suffix: " ft"
+                    options:
+                      maximumFractionDigits: 1
+                - label: Models at 36 ft or more
+                  query: max(flood_outlook_models_over)
+                  format:
+                    type: number
+                    suffix: " of 4"
         - Kentucky River — observed + NWPS forecast:
             description: Stage at Lockport & Gratz with flood thresholds
             href: https://flood.rosemaryacres.com
