@@ -57,6 +57,35 @@ class Outlook(unittest.TestCase):
         self.assertIn("Tuesday, March 4", body)
         self.assertNotIn("bad", title)
 
+    def test_summary(self):
+        now = 1743600000.0  # Wed, Apr 2, 2025
+
+        def say(river: float, crest: float | None, *peaks: float, age: float = 3600) -> tuple[str, str]:
+            rivers = {"updated": 1, "gauges": {"LPTK2": {
+                "observed": [[now - 900, river]],
+                "forecast": [] if crest is None else [[now - 9000, 60.0], [now + 3 * 86400, crest]]}}}
+            runs = [{"time": now - age, "first_day": "2025-04-02",
+                     "models": {n: {"stage": [9, 9, p]} for n, p in zip("ABCD", peaks)}}]
+            r = f.summarize(rivers, runs, now)
+            return r["level"], r["text"]
+
+        self.assertEqual(say(9, 10, 9, 9, 9, 9), ("ok", "No flood in sight for the next 7 days"))
+        self.assertEqual(say(9, 10, 40, 9, 9, 9)[0], "watch")
+        self.assertEqual(say(9, 10, 40, 39, 9, 9), (
+            "warn", "A flood is possible: 2 of 4 models reach the road, as early as Fri, Apr 4"))
+        self.assertEqual(say(9, 43.5, 40, 39, 9, 9), (
+            "warn", "Flood coming: 43.5 ft on Sat, Apr 5, reaching the basement"))
+        self.assertEqual(say(9, 52, 9, 9, 9, 9)[0], "bad")
+        self.assertEqual(say(9, 20, 52, 53, 9, 9), ("bad", "This could be bad: 2 of 4 models reach upstairs"))
+        self.assertEqual(say(9, 38, 52, 53, 9, 9), (
+            "bad", "Flood coming, and it could be bad: 2 of 4 models reach upstairs"))
+        self.assertEqual(say(38, 36.5, 9, 9, 9, 9), ("warn", "Flooding now: river at 38.0 ft, not forecast to rise"))
+        self.assertIn("forecast 42.0 ft on Sat", say(38, 42, 9, 9, 9, 9)[1])
+        # Old or missing forecasts must never read as "no flood".
+        self.assertEqual(say(9, 10, 9, 9, 9, 9, age=86400)[0], "unknown")
+        self.assertEqual(say(9, None, 9, 9, 9, 9)[0], "unknown")
+        self.assertEqual(f.summarize({}, [], now)["level"], "unknown")
+
     def test_message_flags_a_bad_one(self):
         out = {n: [10, 20, 52, 54, 50, 40, 30] for n in ("gfs_seamless", "gem_seamless")} | {"icon_seamless": [10] * 7}
         title, body = f.message("start", DAY, out, 36, 51, 2)
