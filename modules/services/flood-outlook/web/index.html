@@ -105,17 +105,9 @@ const top1=p=>p.length?p.reduce((a,b)=>b[1]>a[1]?b:a):null;
 
 function render(){
   const s=shape(D), last=s.l.observed.at(-1), peaks=Object.fromEntries(s.names.map(n=>[n,top1(s.models[n].pts)]));
-  const off=top1(s.l.forecast), n36=s.names.filter(n=>peaks[n][1]>=36).length, n51=s.names.filter(n=>peaks[n][1]>=51).length;
-  const nowv=last?last[1]:0;
-  let c="",m="";
-  if(!s.run&&!off){m="No forecasts yet"}
-  else if(n51>=2&&nowv<51&&!(off&&off[1]>=51)){m=`This could be bad: ${n51} of ${s.names.length} models reach upstairs`;c="bad"}
-  else if(nowv>=36||(off&&off[1]>=36)){const o=off&&off[1]>nowv?`Official forecast: ${off[1].toFixed(1)} ft on ${dayT(off[0])}`:`The river is at ${nowv.toFixed(1)} ft and not forecast to rise`;m=o;c=Math.max(nowv,off?off[1]:0)>=51||n51>=2?"bad":"warn"}
-  else if(n36>=2){m=`A flood is possible: ${n36} of ${s.names.length} models reach the road`;c="warn"}
-  else if(n36===1){m=`One of ${s.names.length} models shows a flood. The others don't.`}
-  else m="No flood in sight for the next 7 days";
-  $("line").textContent=(off||s.names.length)?"Highest forecast, ft: "+[off?`official ${off[1].toFixed(0)}`:"",...s.names.map(n=>`${n} ${peaks[n][1].toFixed(0)}`)].filter(Boolean).join(", "):"";
-  $("status").textContent=m; $("top").className="card "+c;
+  const off=top1(s.l.forecast), v=D.summary||{level:"unknown",text:"Waiting for the next update",detail:""};
+  // Written by summarize() in flood_outlook.py, and shared with the homepage.
+  $("line").textContent=v.detail; $("status").textContent=v.text; $("top").className="card "+v.level;
   $("when").textContent=D.updated?"Updated "+full(D.updated):"";
   const old=[]; if(D.updated&&s.now-D.updated>5400) old.push("River levels last updated "+full(D.updated)+".");
   if(s.run&&s.now-s.run.time>14*3600) old.push("Weather models last ran "+full(s.run.time)+"."); if(last&&s.now-last[0]>4*3600) old.push("The Lockport gauge last reported "+full(last[0])+".");

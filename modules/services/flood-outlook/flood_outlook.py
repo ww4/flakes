@@ -23,6 +23,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 import numpy as np
@@ -35,6 +36,7 @@ LOCKPORT = "03290500"
 CINCINNATI = "03255000"
 WEATHER_MODELS = ["gfs_seamless", "icon_seamless", "gem_seamless", "ecmwf_ifs025"]
 NWPS = "https://api.water.noaa.gov/nwps/v1/gauges"
+LEVELS = [(36.0, "the road"), (41.0, "the creek crossing"), (43.3, "the basement"), (51.0, "upstairs")]
 NAMES = {"gfs_seamless": "GFS", "icon_seamless": "ICON", "gem_seamless": "GEM", "ecmwf_ifs025": "ECMWF"}
 
 Rain = dict[date, float]
@@ -357,11 +359,61 @@ def refresh_rivers(client: httpx.Client, old: dict) -> dict:
     return {"updated": int(time.time()), "gauges": gauges, "official_history": past}
 
 
+def summarize(rivers: dict, runs: list[dict], now: float) -> dict:
+    """The one-line verdict. The flood page, the homepage tile and the homepage
+    banner all print this, so they can never disagree. Level is ok, watch (one
+    model out on its own), warn, bad or unknown; the banner shows warn and bad."""
+    def label(d: date | datetime) -> str:
+        return f"{d:%a, %b} {d.day}"
+
+    def reach(v: float) -> str:
+        return [name for level, name in LEVELS if v >= level][-1]
+
+    gauge = rivers.get("gauges", {}).get("LPTK2", {})
+    observed = gauge.get("observed") or []
+    river = observed[-1][1] if observed else 0.0
+    ahead = [p for p in gauge.get("forecast") or [] if p[0] >= now]
+    at, crest = max(ahead, key=lambda p: p[1]) if ahead else (0, 0.0)
+    run = runs[-1] if runs and now - runs[-1]["time"] < 20 * 3600 else None
+    stages = {n: m["stage"] for n, m in run["models"].items()} if run else {}
+    n36, n51 = (sum(max(s) >= h for s in stages.values()) for h in (36, 51))
+    rising = f"{crest:.1f} ft on {label(datetime.fromtimestamp(at, ZoneInfo('America/New_York')))}, reaching " \
+             f"{reach(crest)}" if crest >= 36 and crest > river else ""
+
+    if n51 >= 2 and river < 51 and crest < 51:
+        certain = "Flood coming, and it" if rising or river >= 36 else "This"
+        level, text = "bad", f"{certain} could be bad: {n51} of {len(stages)} models reach upstairs"
+    elif river >= 36:
+        level = "bad" if max(river, crest) >= 51 or n51 >= 2 else "warn"
+        text = f"Flooding now: river at {river:.1f} ft, " + (f"forecast {rising}" if rising else "not forecast to rise")
+    elif rising:
+        level, text = "bad" if crest >= 51 or n51 >= 2 else "warn", f"Flood coming: {rising}"
+    elif n36 >= 2:
+        first = date.fromisoformat(run["first_day"]) + timedelta(
+            days=min(next(i for i, v in enumerate(s) if v >= 36) for s in stages.values() if max(s) >= 36))
+        level, text = "warn", f"A flood is possible: {n36} of {len(stages)} models reach the road, as early as {label(first)}"
+    elif n36:
+        level, text = "watch", f"One of {len(stages)} models shows a flood. The others don't."
+    elif stages and ahead:
+        level, text = "ok", "No flood in sight for the next 7 days"
+    elif stages:
+        level, text = "unknown", "No flood in the weather models. The official forecast is missing."
+    elif ahead:
+        level, text = "unknown", "No flood in the official forecast. The weather models are out of date."
+    else:
+        level, text = "unknown", "No current flood forecast"
+    parts = ([f"official {crest:.0f}"] if ahead else []) + [f"{n} {max(s):.0f}" for n, s in stages.items()]
+    return {"level": level, "text": text, "detail": "Highest forecast, ft: " + ", ".join(parts) if parts else "",
+            "updated": rivers.get("updated", 0)}
+
+
 def publish(directory: Path, rivers: dict, runs: list[dict]) -> None:
     web = directory / "web"
     web.mkdir(exist_ok=True)
     web.chmod(0o755)
-    save(web / "data.json", {**rivers, "runs": runs})
+    summary = summarize(rivers, runs, time.time())
+    save(web / "data.json", {**rivers, "runs": runs, "summary": summary})
+    save(web / "summary.json", summary)
 
 
 def refresh(directory: Path) -> int:

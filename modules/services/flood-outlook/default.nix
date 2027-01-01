@@ -109,7 +109,7 @@ in
     locations."/".extraConfig = ''
       add_header Cache-Control "no-cache";
     '';
-    locations."= /data.json" = {
+    locations."~ ^/(data|summary)\\.json$" = {
       root = "${stateDir}/web";
       extraConfig = ''
         add_header Cache-Control "no-store";

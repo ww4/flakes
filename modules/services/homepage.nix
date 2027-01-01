@@ -560,6 +560,54 @@ let
       }
     }
 
+    /* --- 6c. Flood verdict and banner ------------------------------------ */
+    /* customJs sets data-flood on <html> and adds the banner. The tile's
+       first chip is the verdict, so it reads as a sentence, not a number. */
+    #flood-tile .service-block:only-child .font-thin {
+      font-size: 1.1rem !important;
+      font-weight: 600 !important;
+      white-space: normal;
+    }
+
+    html[data-flood="warn"] #flood-tile .service-block:only-child .font-thin {
+      color: #ffcc80 !important;
+    }
+
+    html[data-flood="bad"] #flood-tile .service-block:only-child .font-thin {
+      color: #ef9a9a !important;
+    }
+
+    #flood-banner {
+      display: block;
+      /* Without this it takes up its space but sits behind the page. */
+      position: relative;
+      z-index: 1;
+      flex: none;
+      margin: 0.75rem 1rem 0;
+      padding: 0.8rem 1rem;
+      border-radius: 14px;
+      font-size: 0.9rem;
+      line-height: 1.35;
+      color: #1c1300;
+      background: #ffcc80;
+    }
+
+    #flood-banner b {
+      display: block;
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+
+    #flood-banner.bad {
+      color: #fff;
+      background: #b3261e;
+    }
+
+    #flood-banner.stale {
+      color: #e2e8f0;
+      background: rgba(148, 163, 184, 0.22);
+    }
+
     /* --- 7. Phone ------------------------------------------------------- */
     @media (max-width: 640px) {
       /* Tighter gutters: on a 390px screen the default m-5 throws away
@@ -630,6 +678,55 @@ let
         }
       }
     }
+  '';
+
+  # A flood warning across the top of every tab. Shown only when the verdict is
+  # warn or bad, or when it has stopped updating; otherwise there is nothing.
+  # Homepage has no banner of its own, and custom.js is its supported hook.
+  customJs = pkgs.writeText "homepage-custom.js" ''
+    (() => {
+      "use strict";
+      const PAGE = "https://flood.${config.homelab.domain}";
+      let now = null;
+      function draw() {
+        const old = document.getElementById("flood-banner");
+        const home = document.getElementById("inner_wrapper");
+        if (!now || !home) return;
+        const stale = Date.now() / 1000 - now.updated > 3 * 3600;
+        const level = now.level === "warn" || now.level === "bad" ? now.level : stale ? "stale" : "";
+        document.documentElement.dataset.flood = now.level;
+        if (!level) { old?.remove(); return; }
+        const a = old || document.createElement("a");
+        const since = stale ? "Not updated since " + new Date(now.updated * 1000).toLocaleString("en-US",
+          { weekday: "short", hour: "numeric", minute: "2-digit" }) + "." : "";
+        const title = level === "stale" ? "Flood watch has stopped updating" : now.text;
+        const detail = level === "stale" || !now.detail ? "" : now.detail + ".";
+        const note = [detail, since, "Tap for the flood page."].filter(Boolean).join(" ");
+        if (a.dataset.said !== level + title + note) {
+          const b = document.createElement("b");
+          b.textContent = title;
+          a.replaceChildren(b, note);
+          a.id = "flood-banner";
+          a.href = PAGE;
+          a.className = level;
+          a.setAttribute("role", "alert");
+          a.dataset.said = level + title + note;
+        }
+        if (home.firstChild !== a) home.prepend(a);
+      }
+      async function pull() {
+        try {
+          const r = await fetch("/flood/summary.json", { cache: "no-store" });
+          if (r.ok) now = await r.json();
+        } catch { /* keep the last answer; draw() checks its age */ }
+        draw();
+      }
+      pull();
+      setInterval(pull, 300000);
+      // The page is built after this script runs, and rebuilt now and then.
+      setInterval(draw, 1000);
+      document.addEventListener("visibilitychange", () => document.hidden || pull());
+    })();
   '';
 
   # ── Icon colour ──────────────────────────────────────────────────────────
@@ -1277,41 +1374,48 @@ let
             description: Early forecast from four weather models, the official one, and recent history
             href: https://flood.rosemaryacres.com
             icon: mdi-home-flood-#ffcc80
-            widget:
-              # The page itself is modules/services/flood-outlook. Same numbers
-              # from Prometheus rather than its data.json, whose per-model
-              # arrays customapi cannot take a maximum of. host-gateway for
-              # the reason given on the Prometheus tile.
-              type: prometheusmetric
-              url: http://host.docker.internal:9090
-              refreshInterval: 300000
-              metrics:
-                - label: River now
-                  query: max(riverwatch_stage_ft{gauge="LPTK2"})
-                  format:
-                    type: number
-                    suffix: " ft"
-                    options:
-                      maximumFractionDigits: 1
-                - label: Official crest
-                  query: max(riverwatch_forecast_crest_ft{gauge="LPTK2"})
-                  format:
-                    type: number
-                    suffix: " ft"
-                    options:
-                      maximumFractionDigits: 1
-                - label: 7-day high, worst model
-                  query: max(flood_outlook_peak_ft)
-                  format:
-                    type: number
-                    suffix: " ft"
-                    options:
-                      maximumFractionDigits: 1
-                - label: Models at 36 ft or more
-                  query: max(flood_outlook_models_over)
-                  format:
-                    type: number
-                    suffix: " of 4"
+            id: flood-tile
+            widgets:
+              # The verdict, in the flood page's own words: flood-outlook
+              # writes it once and the page, this tile and the banner
+              # (customJs) all print it.
+              - type: customapi
+                url: https://flood.${config.homelab.domain}/summary.json
+                refreshInterval: 300000
+                mappings:
+                  - field: text
+                    label: Flood risk
+              # host-gateway for the reason given on the Prometheus tile.
+              - type: prometheusmetric
+                url: http://host.docker.internal:9090
+                refreshInterval: 300000
+                metrics:
+                  - label: River now
+                    query: max(riverwatch_stage_ft{gauge="LPTK2"})
+                    format:
+                      type: number
+                      suffix: " ft"
+                      options:
+                        maximumFractionDigits: 1
+                  - label: Official crest
+                    query: max(riverwatch_forecast_crest_ft{gauge="LPTK2"})
+                    format:
+                      type: number
+                      suffix: " ft"
+                      options:
+                        maximumFractionDigits: 1
+                  - label: 7-day high, worst model
+                    query: max(flood_outlook_peak_ft)
+                    format:
+                      type: number
+                      suffix: " ft"
+                      options:
+                        maximumFractionDigits: 1
+                  - label: Models at 36 ft or more
+                    query: max(flood_outlook_models_over)
+                    format:
+                      type: number
+                      suffix: " of 4"
         - Kentucky River — observed + NWPS forecast:
             description: Stage at Lockport & Gratz with flood thresholds
             href: https://flood.rosemaryacres.com
@@ -1492,6 +1596,7 @@ in {
         "${bookmarksYaml}:/app/config/bookmarks.yaml:ro"
         "${widgetsYaml}:/app/config/widgets.yaml:ro"
         "${customCss}:/app/config/custom.css:ro"
+        "${customJs}:/app/config/custom.js:ro"
         "${dockerYaml}:/app/config/docker.yaml:ro"
         "${kubernetesYaml}:/app/config/kubernetes.yaml:ro"
         # Mounted so the resources widget can statfs() these — host paths
@@ -1588,6 +1693,14 @@ in {
         # Regenerated every five minutes; a cached copy would show a resolved
         # issue as still open.
         add_header Cache-Control "no-cache, must-revalidate";
+      '';
+    };
+
+    # Same-origin copy for the flood banner (customJs).
+    locations."= /flood/summary.json" = {
+      alias = "/var/lib/flood-outlook/web/summary.json";
+      extraConfig = ''
+        add_header Cache-Control "no-store";
       '';
     };
 
