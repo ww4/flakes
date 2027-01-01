@@ -117,6 +117,9 @@ in
     };
   };
 
+  # Written every six hours, not every few minutes: one missed run plus slack.
+  homelab.monitoring.textfileMaxAgeMinutes."flood_outlook.prom" = 13 * 60;
+
   # Silence must not look like "no flood coming".
   services.prometheus.ruleFiles = [
     (pkgs.writeText "flood-outlook-rules.json" (builtins.toJSON {

@@ -108,7 +108,9 @@ let
         echo '# TYPE minisplit_defrost_last_event_seconds gauge'
       } > "$prom_tmp"
       ${lib.concatMapStrings scanUnit units}
-      cp "$prom_tmp" ${textfile}.tmp
+      # mktemp makes the file 0600 and cp keeps that, which node_exporter can't
+      # read; one unreadable .prom sets node_textfile_scrape_error.
+      install -m 0644 "$prom_tmp" ${textfile}.tmp
       rm -f "$prom_tmp"
       mv -f ${textfile}.tmp ${textfile}
     '';
@@ -191,6 +193,9 @@ in
       Persistent = true;
     };
   };
+
+  # Written hourly, not every few minutes: one missed run plus slack.
+  homelab.monitoring.textfileMaxAgeMinutes."minisplit_defrost.prom" = 150;
 
   # The hourly log stays the record; these only drive the dashboard light.
   services.home-assistant.config."template defrost" = map liveSensor units;
