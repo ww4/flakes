@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flood watch</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 12q7-8 14 0t14 0M2 22q7-8 14 0t14 0' fill='none' stroke='%232a78d6' stroke-width='4' stroke-linecap='round'/></svg>">
+<style>
+:root{color-scheme:light;--page:#f4f4f1;--card:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--mute:#7c7b75;--line:#e3e2dc;--grid:#ecebe6;
+ --GFS:#2a78d6;--ICON:#eb6834;--GEM:#14925f;--ECMWF:#6250d6;--warn:#8a5a00;--warnbg:#fff3d6;--bad:#a3201f;--badbg:#fde6e4;--ok:#0b6b2b}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#121211;--card:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--mute:#94938b;--line:#33332f;--grid:#272724;
+ --GFS:#3987e5;--ICON:#d95926;--GEM:#199e70;--ECMWF:#9085e9;--warn:#f0c057;--warnbg:#3a2d0c;--bad:#ff9a94;--badbg:#431a18;--ok:#6fca8a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1060px;margin:0 auto;padding:16px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{font-size:1.25rem;margin:0}h2{font-size:1.05rem;margin:0 0 2px}
+.sub{color:var(--ink2);font-size:.9rem;margin:0 0 10px}.when{color:var(--mute);font-size:.85rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}
+#status{font-size:1.35rem;line-height:1.3;font-weight:650;margin:0}
+.card.warn{background:var(--warnbg);border-color:transparent}.card.warn #status{color:var(--warn)}
+.card.bad{background:var(--badbg);border-color:transparent}.card.bad #status{color:var(--bad)}
+#line{margin:6px 0 0;font-variant-numeric:tabular-nums}
+.stale{color:var(--bad);font-weight:600;margin:8px 0 0}
+.now{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:12px}
+.now div{border-top:1px solid var(--line);padding-top:8px}.now b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}
+.now span{font-size:.85rem;color:var(--ink2)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-size:.9rem;min-height:40px;padding:0 14px;border:0;background:none;color:var(--ink2);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--GFS);outline-offset:2px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+#chart{width:100%;display:block;touch-action:pan-y;margin-top:6px}
+#chart text{font:12px system-ui,sans-serif;fill:var(--ink2)}#chart .lvl{fill:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.88rem;color:var(--ink2);margin-top:6px}
+.key{display:inline-block;width:18px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+#tip{min-height:3em;font-size:.88rem;color:var(--ink2);margin-top:6px;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto;margin:0 -14px;padding:0 14px}
+table{border-collapse:collapse;width:100%;font-size:.93rem;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px 8px;border-top:1px solid var(--line);white-space:nowrap}
+thead th{border-top:0;color:var(--ink2);font-weight:500;font-size:.84rem;vertical-align:bottom}
+th:first-child,td:first-child{text-align:left;padding-left:0;font-weight:600}
+td.l{text-align:left;white-space:normal;min-width:118px}
+.h36{background:var(--warnbg);color:var(--warn);font-weight:650}.h51{background:var(--badbg);color:var(--bad);font-weight:700}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}
+ul{margin:6px 0 0;padding-left:20px}li{margin:4px 0}a{color:inherit;text-underline-offset:2px}
+@media (max-width:520px){th,td{padding:8px 6px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Flood watch</h1><span class="when" id="when"></span></header>
+
+<section class="card" id="top">
+  <p id="status">Loading…</p>
+  <p id="line"></p>
+  <p class="stale" id="stale" hidden></p>
+  <div class="now" id="now"></div>
+</section>
+
+<section class="card">
+  <div class="row"><div><h2>River at Lockport</h2><p class="sub">Past levels, the official forecast and each weather model. Tap the chart for numbers.</p></div>
+  <div class="seg" role="group" aria-label="How much history to show"><button data-d="3">3 days</button><button data-d="10">10 days</button><button data-d="30">30 days</button></div></div>
+  <svg id="chart" role="img" aria-label="Chart of river level at Lockport. The tables below hold the same numbers."></svg>
+  <div class="legend" id="legend"></div>
+  <div id="tip" aria-live="polite"></div>
+</section>
+
+<section class="card"><h2>How high, and when</h2><p class="sub">Highest level at Lockport in each forecast.</p><div class="scroll"><table id="peaks"></table></div></section>
+<section class="card"><h2>Level by day</h2><p class="sub">Highest level each day at Lockport, in feet.</p><div class="scroll"><table id="days"></table></div></section>
+<section class="card"><h2>Rain by day</h2><p class="sub">Average over the river basin, in inches. About 7 in or more in a week has come with every crest past 49 ft since 1937.</p><div class="scroll"><table id="rain"></table></div></section>
+<section class="card"><h2>Temperature by day</h2><p class="sub">Low/high in °F for the lower basin.</p><div class="scroll"><table id="temp"></table></div></section>
+<section class="card"><h2>How the forecasts have changed</h2><p class="sub">Highest level each forecast showed at the time, in feet. Forecasts that keep rising deserve more attention.</p><div class="scroll"><table id="drift"></table></div></section>
+<section class="card"><h2>Ohio River at Cincinnati</h2><p class="sub" id="ohio"></p></section>
+
+<section class="card"><h2>Reading this page</h2>
+<ul>
+<li>The official forecast normally counts only the next 48 hours of rain, so trust it most in the last two days. The weather models count seven days of rain and can be 10 ft off.</li>
+<li>Sudden spring downpours can still arrive with no early sign.</li>
+<li>For comparison, crests at Lockport: 53.7 ft in April 2025, 45.7 ft in February 2025, 45.9 ft in March 2021, 39.7 ft in February 2019.</li>
+<li>More: <a href="https://water.noaa.gov/gauges/lptk2">official Lockport page</a>, <a href="https://water.noaa.gov/gauges/ccno1">official Cincinnati page</a>, <a href="https://grafana.rosemaryacres.com/d/riverwatch">Grafana</a>.</li>
+</ul></section>
+</main>
+<script>
+"use strict";
+const LEVELS=[[36,"36 road"],[41,"41 creek crossing"],[43.3,"43 basement"],[51,"51 upstairs"]];
+const NAMES=["GFS","ICON","GEM","ECMWF"], TZ="America/New_York", DAY=86400;
+const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt=(t,o)=>new Intl.DateTimeFormat("en-US",{timeZone:TZ,...o}).format(new Date(t*1000));
+const dayT=t=>fmt(t,{weekday:"short",month:"short",day:"numeric"}), brief=t=>fmt(t,{weekday:"short",month:"numeric",day:"numeric",hour:"numeric"}), dayB=t=>fmt(t,{weekday:"short",month:"numeric",day:"numeric"}), full=t=>fmt(t,{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+const cls=v=>v>=51?"h51":v>=36?"h36":"";
+const reach=v=>{const r=[[36,"the road"],[41,"the creek crossing"],[43.3,"the basement"],[51,"upstairs"]].filter(l=>v>=l[0]);return r.length?"Reaches "+r.at(-1)[1]:"Stays below the road"};
+const store={get:()=>{try{return +localStorage.days||0}catch{return 0}},set:v=>{try{localStorage.days=v}catch{}}};
+let D=null, back=store.get()||10;
+const DEMO=new URLSearchParams(location.search).get("data");
+
+function shape(d){
+  const now=d.now||Date.now()/1000, run=d.runs?.at(-1), g=d.gauges||{}, l=g.LPTK2||{observed:[],forecast:[]};
+  const models={};
+  if(run){const [y,m,dd]=run.first_day.split("-").map(Number), t0=Date.UTC(y,m-1,dd,17)/1000;
+    for(const n of NAMES) if(run.models[n]) models[n]={...run.models[n],pts:run.models[n].stage.map((v,i)=>[t0+i*DAY,v])};}
+  return {now,run,g,l,models,names:Object.keys(models)};
+}
+const top1=p=>p.length?p.reduce((a,b)=>b[1]>a[1]?b:a):null;
+
+function render(){
+  const s=shape(D), last=s.l.observed.at(-1), peaks=Object.fromEntries(s.names.map(n=>[n,top1(s.models[n].pts)]));
+  const off=top1(s.l.forecast), v=D.summary||{level:"unknown",text:"Waiting for the next update",detail:""};
+  // Written by summarize() in flood_outlook.py, and shared with the homepage.
+  $("line").textContent=v.detail; $("status").textContent=v.text; $("top").className="card "+v.level;
+  $("when").textContent=D.updated?"Updated "+full(D.updated):"";
+  const old=[]; if(D.updated&&s.now-D.updated>5400) old.push("River levels last updated "+full(D.updated)+".");
+  if(s.run&&s.now-s.run.time>14*3600) old.push("Weather models last ran "+full(s.run.time)+"."); if(last&&s.now-last[0]>4*3600) old.push("The Lockport gauge last reported "+full(last[0])+".");
+  $("stale").hidden=!old.length; $("stale").textContent=old.join(" ");
+  const chg=(o,h)=>{if(!o?.length)return null;const e=o.at(-1),p=o.findLast(q=>q[0]<=e[0]-h*3600);return p?e[1]-p[1]:null};
+  const tile=(t,o)=>{const e=o?.at(-1);if(!e)return"";const x=chg(o,6);return `<div><b>${e[1].toFixed(1)} ft</b><span>${t}${x==null?"":`<br>${Math.abs(x)<.05?"Steady":(x>0?"Up ":"Down ")+Math.abs(x).toFixed(1)+" ft"} in 6 hours`}</span></div>`};
+  $("now").innerHTML=tile("Lockport now",s.g.LPTK2?.observed)+tile("Gest now, nearest the house",s.g.GSTK2?.observed)+tile("Ohio at Cincinnati now",s.g.CCNO1?.observed);
+
+  const sw=n=>`<span class="dot" style="background:var(--${n})"></span>${n}`;
+  const at=(p,h,by)=>{const q=p.find(x=>x[1]>=h);return q?(by?brief(q[0]):dayB(q[0])):"–"};
+  const pr=(name,p,by)=>{const t=top1(p);return `<tr><td>${name}</td><td class="${cls(t[1])}">${t[1].toFixed(1)}</td><td class="l">${reach(t[1])}</td><td>${at(p,36,by)}</td><td>${at(p,41,by)}</td><td>${by?brief(t[0]):dayB(t[0])}</td></tr>`};
+  $("peaks").innerHTML=`<thead><tr><th>Forecast</th><th>Highest,<br>ft</th><th style="text-align:left">Which means</th><th>Passes 36</th><th>Passes 41</th><th>Highest on</th></tr></thead><tbody>`+(off?pr("Official",s.l.forecast,true):`<tr><td>Official</td><td colspan="5" class="l">Not available</td></tr>`)+s.names.map(n=>pr(sw(n),s.models[n].pts)).join("")+"</tbody>";
+  if(s.run){
+    const ds=s.models[s.names[0]].pts.map(p=>p[0]), key=t=>fmt(t,{year:"numeric",month:"numeric",day:"numeric"});
+    const head=`<thead><tr><th></th>${ds.map(t=>`<th>${fmt(t,{weekday:"short"})}<br>${fmt(t,{month:"numeric",day:"numeric"})}</th>`).join("")}`;
+    const o={};for(const p of s.l.forecast){const k=key(p[0]);o[k]=Math.max(o[k]??-9,p[1])}
+    $("days").innerHTML=head+"</tr></thead><tbody>"+`<tr><td>Official</td>${ds.map(t=>{const v=o[key(t)];return v==null?"<td>–</td>":`<td class="${cls(v)}">${v.toFixed(1)}</td>`}).join("")}</tr>`+s.names.map(n=>`<tr><td>${sw(n)}</td>${s.models[n].stage.map(v=>`<td class="${cls(v)}">${v.toFixed(1)}</td>`).join("")}</tr>`).join("")+"</tbody>";
+    $("rain").innerHTML=head+"<th>7 days</th></tr></thead><tbody>"+s.names.map(n=>{const r=s.models[n].rain,t=r.reduce((a,b)=>a+b,0);return `<tr><td>${sw(n)}</td>${r.map(v=>`<td>${v.toFixed(1)}</td>`).join("")}<td class="${t>=7?"h51":t>=4?"h36":""}"><b>${t.toFixed(1)}</b></td></tr>`}).join("")+"</tbody>";
+    $("temp").innerHTML=head+"</tr></thead><tbody>"+s.names.map(n=>`<tr><td>${sw(n)}</td>${s.models[n].low.map((v,i)=>`<td>${v==null?"–":`${v}/${s.models[n].high[i]}`}</td>`).join("")}</tr>`).join("")+"</tbody>";
+  }
+  const H=D.official_history||[], offAt=t=>H.findLast(h=>Date.parse(h.issued)/1000<=t);
+  const seen=new Set, rows=[...(D.runs||[])].reverse().slice(0,24);
+  $("drift").innerHTML=`<thead><tr><th>Run</th><th>Official</th>${NAMES.map(n=>`<th>${n}</th>`).join("")}</tr></thead><tbody>`+rows.map(r=>{const h=offAt(r.time);return `<tr><td>${full(r.time)}</td>${h?`<td class="${cls(h.crest)}">${h.crest.toFixed(1)}</td>`:"<td>–</td>"}${NAMES.map(n=>{const x=r.models[n];if(!x)return"<td>–</td>";const v=Math.max(...x.stage);return `<td class="${cls(v)}">${v.toFixed(1)}</td>`}).join("")}</tr>`}).join("")+"</tbody>";
+  const oh=s.g.CCNO1, oc=oh&&top1(oh.forecast), on=oh?.observed?.at(-1);
+  $("ohio").textContent=on?`At ${on[1].toFixed(1)} ft now${oc?`, forecast to reach ${Math.max(oc[1],on[1]).toFixed(1)} ft in the next 5 days`:""}. Above about 41 ft it starts backing up the Kentucky, adding roughly half a foot at Lockport for each extra foot. ${on[1]>=50||(oc&&oc[1]>=50)?"It is high enough to make a flood here noticeably worse.":on[1]>=41||(oc&&oc[1]>=41)?"It is high enough to add some height here.":"It is too low to matter right now."}`:"Not available.";
+  $("legend").innerHTML=`<span><i class="key" style="border-color:var(--ink)"></i>Measured</span><span><i class="key" style="border-color:var(--ink);border-top-style:dashed"></i>Official forecast${s.l.issued?", issued "+full(Date.parse(s.l.issued)/1000):""}</span>`+s.names.map(n=>`<span><i class="key" style="border-color:var(--${n})"></i>${n}</span>`).join("");
+  chart(s);
+}
+
+function chart(s){
+  const svg=$("chart"), W=Math.max(300,svg.clientWidth||svg.parentNode.clientWidth-28), H=W<560?330:390, L=30,R=W<560?44:62,T=12,B=30;
+  const obs=s.l.observed.filter(p=>p[0]>=s.now-back*DAY), mp=s.names.map(n=>s.models[n].pts);
+  const t0=s.now-back*DAY, t1=Math.max(s.now+2*DAY,...mp.map(p=>p.at(-1)[0]+DAY/2),s.l.forecast.at(-1)?.[0]||0);
+  const all=[...obs,...s.l.forecast,...mp.flat()].map(p=>p[1]), hi=Math.max(55,Math.ceil((Math.max(0,...all)+2)/5)*5);
+  const x=t=>L+(t-t0)/(t1-t0)*(W-L-R), y=v=>T+(1-v/hi)*(H-T-B), path=p=>p.map((q,i)=>(i?"L":"M")+x(q[0]).toFixed(1)+" "+y(q[1]).toFixed(1)).join("");
+  let h="";
+  for(let v=0;v<=hi;v+=10) h+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  const step=Math.max(1,Math.ceil((t1-t0)/DAY/((W-L-R)/58)));
+  let k=0;for(let t=Math.ceil(t0/DAY)*DAY+5*3600;t<t1;t+=DAY,k++) if(k%step===0) h+=`<text x="${x(t)}" y="${H-8}" text-anchor="middle">${fmt(t+7*3600,{month:"numeric",day:"numeric"})}</text>`;
+  for(const [v,n] of LEVELS) h+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--mute)" stroke-dasharray="2 4"/><text class="lvl" x="${L+5}" y="${y(v)+(v===36||v===41?13:-4)}">${n}</text>`;
+  h+=`<line x1="${x(s.now)}" x2="${x(s.now)}" y1="${T}" y2="${H-B}" stroke="var(--mute)"/><text x="${x(s.now)+5}" y="${H-B-6}">now</text>`;
+  const e=s.l.observed.at(-1);
+  for(const n of s.names) h+=`<path d="${path([...(e?[e]:[]),...s.models[n].pts.filter(p=>!e||p[0]>e[0])])}" fill="none" stroke="var(--${n})" stroke-width="2.2" stroke-linejoin="round"/>`+s.models[n].pts.map(p=>`<circle cx="${x(p[0])}" cy="${y(p[1])}" r="3" fill="var(--${n})" stroke="var(--card)"/>`).join("");
+  if(obs.length) h+=`<path d="${path(obs)}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round"/>`;
+  if(s.l.forecast.length) h+=`<path d="${path(s.l.forecast)}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-dasharray="7 5"/>`;
+  const ends=s.names.map(n=>({n,y:y(s.models[n].pts.at(-1)[1])})).sort((a,b)=>a.y-b.y);ends.forEach((d,i)=>{if(i&&d.y<ends[i-1].y+14)d.y=ends[i-1].y+14});
+  const over=ends.length?Math.max(0,ends.at(-1).y-(H-B-2)):0;
+  for(const d of ends) h+=`<text x="${x(s.models[d.n].pts.at(-1)[0])+7}" y="${d.y-over+4}">${d.n}</text>`;
+  h+=`<line id="cur" y1="${T}" y2="${H-B}" stroke="var(--ink2)" visibility="hidden"/>`;
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.setAttribute("height",H);svg.innerHTML=h;
+  const near=(p,t,m)=>{let b=null;for(const q of p)if(!b||Math.abs(q[0]-t)<Math.abs(b[0]-t))b=q;return b&&Math.abs(b[0]-t)<=m?b:null};
+  svg.onpointermove=svg.onpointerdown=ev=>{const r=svg.getBoundingClientRect(),t=t0+((ev.clientX-r.left)*W/r.width-L)/(W-L-R)*(t1-t0);if(t<t0||t>t1)return;
+    const c=svg.querySelector("#cur");c.setAttribute("x1",x(t));c.setAttribute("x2",x(t));c.setAttribute("visibility","visible");
+    const out=[];const o=near(s.l.observed,t,5400);if(o)out.push(`measured <b>${o[1].toFixed(1)}</b>`);const f=near(s.l.forecast,t,4*3600);if(f&&t>s.now)out.push(`official <b>${f[1].toFixed(1)}</b>`);
+    for(const n of s.names){const q=near(s.models[n].pts,t,DAY/2);if(q&&t>s.now-DAY/2)out.push(`${n} <b>${q[1].toFixed(1)}</b>`)}
+    $("tip").innerHTML=`${t>s.now?dayT(t):full(t)}: ${out.join(", ")||"no data"}${out.length?" ft":""}`};
+}
+for(const b of document.querySelectorAll(".seg button")){const f=()=>document.querySelectorAll(".seg button").forEach(q=>q.setAttribute("aria-pressed",+q.dataset.d===back));b.onclick=()=>{back=+b.dataset.d;store.set(back);f();if(D)chart(shape(D))};f()}
+addEventListener("resize",()=>D&&chart(shape(D)));
+async function pull(){try{const r=await fetch(DEMO&&/^[\w-]+\.json$/.test(DEMO)?DEMO:"data.json",{cache:"no-store"});if(!r.ok)throw 0;D=await r.json();render()}catch(e){if(!D)$("status").textContent="Can't load the data. Use the official page linked below.";else{$("stale").hidden=false;$("stale").textContent="Can't reach the server. Showing what loaded at "+full(D.updated)+"."}}}
+pull();setInterval(()=>document.hidden||pull(),300000);document.addEventListener("visibilitychange",()=>document.hidden||pull());
+</script>
+</body>
+</html>

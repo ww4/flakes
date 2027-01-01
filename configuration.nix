@@ -58,7 +58,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/minisplit.nix         # local Tuya control of the mini split + its cloud gate
     ./modules/services/owen-usage            # daily household kWh from the Owen Electric portal -> Grafana
     ./modules/services/house-dashboard       # the slick power + temperature page (Prometheus + owen-usage, read-only)
-    ./modules/services/games-stream.nix      # the kids' old games in a browser (Selkies; trial: Math Blaster)
+    ./modules/services/games-stream          # the kids' old games in a browser (Selkies + a launcher page)
     ./modules/services/newsdesk              # personal RSS news digest (collect -> rank -> claude -p -> page)
     ./modules/services/wx                    # NWS alerts (fast) + Ryan Hall lead time (into the newsdesk)
     ./modules/services/briefing              # the dashboard's briefing card (sentinel + daybook + newsdesk)
@@ -114,6 +114,7 @@ let hm = homelab-modules.nixosModules; in
     ./modules/services/drive-standby.nix    # park ONE idle pool/backup drive on demand (power measurement)
     hm.smart-dump                           # read-only FULL SMART dump to agent-readable files (wrapper, NOT raw smartctl)
     ./modules/services/riverwatch.nix
+    ./modules/services/flood-outlook         # days-ahead flood push from four weather models + a river model
     hm.alertmanager-ntfy                    # webhook shim: alertmanager JSON -> ntfy
     ./modules/services/sentinel.nix          # Phase 1 watchdog: detect trouble + notify (no auto-action yet)
     ./modules/services/tracker-signup-watch.nix # low-freq: ntfy when a watched private tracker opens signup

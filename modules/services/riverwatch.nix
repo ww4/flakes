@@ -141,7 +141,7 @@ let
     BASE_FT = float(os.environ.get("RISE_BASE_FT", "1.5"))
     ESCALATE = float(os.environ.get("RISE_ESCALATE_FRACTION", "0.25"))
     MIN_INTERVAL = int(os.environ.get("RISE_MIN_INTERVAL_SECONDS", "43200"))
-    DASHBOARD = os.environ.get("RIVER_DASHBOARD_URL", "https://grafana.rosemaryacres.com/d/riverwatch")
+    DASHBOARD = os.environ.get("RIVER_DASHBOARD_URL", "https://flood.rosemaryacres.com")
 
 
     def query_rises():
@@ -335,8 +335,8 @@ in {
   # `riverwatch` ntfy topic (not the shared gromit-alerts), and a `url` so they
   # click through to the river dashboard. (The rapid-rise notifier posts to the
   # same topic directly.)
-  services.prometheus.rules = [
-    (builtins.toJSON {
+  services.prometheus.ruleFiles = [
+    (pkgs.writeText "riverwatch-rules.json" (builtins.toJSON {
       groups = [{
         name = "riverwatch";
         interval = "1m";
@@ -349,7 +349,7 @@ in {
           let actionable = !(builtins.elem r.alert [ "RiverObservationStale" "RiverwatchFetchFailing" ]);
           in r // {
             annotations = r.annotations
-              // { url = "https://grafana.rosemaryacres.com/d/riverwatch"; }
+              // { url = "https://flood.rosemaryacres.com"; }
               // lib.optionalAttrs actionable { topic = "riverwatch"; };
           }
         ) [
@@ -409,6 +409,32 @@ in {
             };
           }
 
+          # Evacuation stages, from the flood plan (2026-12-31). On LPTK2 the
+          # paved road out floods at about 36 ft and the basement at 43-44 ft,
+          # so MODERATE (43 ft) rings too late to move anything. The plan is to
+          # start hauling as soon as the forecast comes close to the basement.
+          # LPTK2 only: NWPS issues no forecast or thresholds for GSTK2.
+          {
+            alert = "RiverFloodGetReady";
+            expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 36'';
+            for = "10m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "River forecast to reach 36 ft or more: get ready to move";
+              description = "Lockport is forecast to crest at {{ $value }} ft. Flood plan: get vehicles, fuel, water and helpers in place before the paved road floods at about 36 ft.";
+            };
+          }
+          {
+            alert = "RiverFloodGo";
+            expr = ''riverwatch_forecast_crest_ft{gauge="LPTK2"} >= 41 or on(gauge) riverwatch_stage_ft{gauge="LPTK2"} >= 36'';
+            for = "10m";
+            labels = { severity = "critical"; tier = "physical"; };   # flood: rings the phone (switchboard)
+            annotations = {
+              summary = "flood plan, start moving now. Lockport river level or forecast is {{ $value }} feet";
+              description = "Lockport is forecast to crest at 41 ft or more, or has already passed 36 ft (value {{ $value }} ft). The paved road floods at about 36 ft, the creek crossing at 41 to 42 ft and the basement at 43 to 44 ft. Start hauling.";
+            };
+          }
+
           # NOTE: rate-of-rise alerting is handled by the stateful
           # riverwatch-notifier service (above), not a Prometheus rule — it needs
           # to compare against the *last notification* (relative 25% escalation +
@@ -443,6 +469,6 @@ in {
           }
         ];
       }];
-    })
+    }))
   ];
 }
